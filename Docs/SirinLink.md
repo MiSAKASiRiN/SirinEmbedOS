@@ -1,6 +1,6 @@
 # SirinLink 服务注册、交互与遥测
 
-CDC0 输出日志；CDC1 承载 SirinLink V2，保留原 SRN-Link V2 的 COBS/CRC 线格式。COBS 只负责字节流定界，SirinLink 负责路由、会话、命令与遥测；两者不等同于 EEPROM 格式。本文是当前协议入口，返回 [文档导航](README.md)。
+CDC0 输出日志；CDC1 承载 SirinLink V2，保留原 SRN-Link V2 的 COBS/CRC 线格式。COBS 只负责字节流定界，SirinLink 负责路由、会话、命令与遥测；两者不等同于 EEPROM 格式。ECM 由协议 TCP 握手并处理上述 V2 操作，UDP 投递实时样本，另一个 TCP 连接在会话内输出日志。端口、握手、绑定、错误处理与迁移示例见 [USB 主机协议](USBHost.md)，描述和状态消息见 [服务 0x30](../Source/Services/SirinDiag/README.md)。
 
 - [COBS 帧与校验](#cobs-帧与校验)：外层字段、CRC、最大长度、解码顺序和报文样例。
 - [服务与消息总表](#服务与消息总表)：SYSTEM/EXEC/CONFIG/CONTROL/TELEMETRY，以及状态码。
@@ -55,6 +55,7 @@ HELLO request，service=0 / message=1 / 空正文：
 | 0x04 TELEMETRY | 03/04/05/06/07 | SOURCE V1：LIST/SUBSCRIBE/CANCEL/CANCEL_ALL/DATA |
 | 0x04 TELEMETRY | 08 IMU_STATUS、09 INS_STATUS | REQUEST/RESPONSE；与 CONFIG 09 不是同一个命令 |
 | 0x04 TELEMETRY | 10/11/12/13/14（十六进制） | SOURCE V2：LIST/SUBSCRIBE/DATA/CANCEL/CANCEL_ALL |
+| 0x30 诊断（可选） | 01 INFO、10 LIST、11 READ、20 STATUS、21 WATCH、22 UPDATE | 描述与健康状态使用协议通道。查询字段与状态 EVENT 见[可选诊断目录](../Source/Services/SirinDiag/README.md) |
 | 0x7E TEST | 按测试注册 | 非默认业务能力，不能假定生产固件存在 |
 
 专用 SAMPLE 流 ID 为 payload 内的 u16：0x0001 任务、0x0002 ADC/系统、0x0003 托管循环；0x0100 BMI、0x0101 LSM、0x0102 INS、0x0103 磁场、0x0104 气压。订阅依赖对应功能已启用。SOURCE 的 index、CONFIG 的参数 index/stable_id 都不是这些 stream_id。

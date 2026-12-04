@@ -3,7 +3,7 @@
 #include "SirinEmbedOS/Services/Network.h"
 #include "lwip/netif.h"
 bool SRNOS_NetworkLocalInitialize(const SRNOS_NetworkConfig *, struct netif *);
-bool SRNOS_NetworkTCPInitialize(uint16_t port);
+bool SRNOS_NetworkTCPInitialize(const SRNOS_NetworkConfig *config);
 void SRNOS_NetworkTCPStep(void);
 void SRNOS_NetworkTCPReset(void);
 #endif

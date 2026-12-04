@@ -176,7 +176,7 @@ SRNOS_Result send_value(uint32_t value) {
 
 启动时一次预留默认 32 KiB 父项目对象池，运行期只从固定 256 B 块分配栈、静态 TCB、完成事件和同步对象存储，通过 RTOS 静态创建装配。父项目线程上限 8，mutex/semaphore/queue/event 各 8；`SRNOS_APP_OBJECT_POOL_BYTES`、`SRNOS_APP_THREAD_LIMIT` 和各 `SRNOS_APP_*_LIMIT` 可编译期覆盖。数量上限不保证全部最大对象能同时放下，连续块不足也会返回 RESOURCE。池扫描和清零不覆盖全局关中断。
 
-KernelGetResources 报告池容量、当前/峰值、池分配失败及对象创建资源失败次数、父项目线程数以及 heap_5 空闲/最低空闲；池中空闲并不等于可满足任意连续分配。SDK 静态登记表和可选循环统计累加器在调度前各分配一次，保守预算各 8 KiB；32 KiB 父项目池另计。SirinLink 启用时预留 9 KiB，包含 HostComm 3 KiB、HostCmd 2 KiB 及队列/TCB/TLS。SystemHeapBudget 包含这些预留和原有服务栈/队列/TCB/TLS，不代表运行期实测余量。其他业务分配仍应单独预留。
+KernelGetResources 报告池容量、当前/峰值、池分配失败及对象创建资源失败次数、父项目线程数以及 heap_5 空闲/最低空闲；池中空闲并不等于可满足任意连续分配。SDK 静态登记表和可选循环统计累加器在调度前各分配一次，保守预算各 8 KiB；32 KiB 父项目池另计。SirinLink 在双 CDC 模式预留 9 KiB，共享 ECM 模式预留 11 KiB，含 HostComm 3/5 KiB、HostCmd 2 KiB 及队列/TCB/TLS。SystemHeapBudget 包含这些预留和原有服务栈/队列/TCB/TLS，不代表运行期实测余量。其他业务分配仍应单独预留。
 
 `SRNOS_SystemHeapBudget(config)` 汇总各能力在资源定义旁维护的预算，固定启动装配保留 60 KiB 基础余量。Logging 按消息池、队列、线程栈和明确的控制块/分配余量计算，且不低于 16 KiB；RS485 同样保留其最低预留。FD 通道另按实际启用数量计入发送存储。预算精确化可能使超额组合更早返回 `SRNOS_SYSTEM_RESOURCE`，不会自动扩大 heap 或压缩服务容量。
 
@@ -265,3 +265,7 @@ Serial 配置后先准备 Message 传输与内置遥控来源，再调用 bind_c
 VT03/VT13 在启动时绑定 `remote.vt03_port` 并登记 `vt03` 输入来源。921600/8N1 的 RX 即可接收摇杆与键鼠；启用双向 VideoLink 时同一端口还需 TX。基础接收和图传消息均复用 InputIO。[初始化配置](../../Docs/Config.md) · [VT03 读取示例](../Services/RemoteControl/README.md#vt03vt13-接入)
 
 `remote.vt02_port` 声明 VT02/VT12 图传通道，可仅启用 RX 或额外启用 TX 以显式发送 A5 帧，要求普通不反相 115200/8N1；与 vt03、裁判、日志及其他串口所有者进行统一冲突检查。VT02 独立启用时同样计入 InputIO 的 4 KiB 保守堆预算；自定义消息路由按 Message 队列预算计入。详见 [VT02](../Services/RemoteControl/VT02/README.md)。
+
+## USB 主机会话的启动资源
+
+系统在配置冻结前选择 CDC 或 ECM 适配器。ECM 共享模式复用 HostComm 和 HostCmd，HostComm 多预留 2 KiB 栈并按最长 5 ms 唤醒检查网络收发。启动校验检查服务开关、日志后端、监听器和遥测 UDP 槽的一致性。[父项目配置](../../Docs/USBHost.md)

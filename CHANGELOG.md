@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 双 CDC 与 ECM 共用 SirinLink 命令、参数持久化和遥测。ECM 使用单客户端协议 TCP、会话绑定的遥测 UDP 和独立日志 TCP。父项目使用常规 Logging 接口。原独立 SirinDiag 接口迁移为可选的描述、模型关联与来源健康服务。[接入与迁移](Docs/USBHost.md)
+- Minimal Debug 和同一验收父项目的 CDC、ECM 固件均已链接。相对 7458c3a，默认 Minimal 的 D1 从 302944 B 增至 303008 B（+64 B）。ECM 验收父项目 D1 使用 324512 / 327680 B，剩余 3168 B；其 heap_5 配置为 172032 B，保守启动需求为 155920 B。
+- 主机执行已链接 ARM 固件，对照两种传输的参数读写、保存和加载、遥测、命令、诊断及启动和实时日志。验证 TCP 槽互斥、慢日志、UDP 满队列、FIFO 完成与会话切换；主机客户端经本机 TCP/UDP 回环与固件互通。EEPROM 使用内存替身。82 个 C 头和 106 个 C/C++ 头分别通过独立 C11/C++17 检查。USB 枚举、物理拔插、真实 EEPROM 断电恢复和并发满载指标待 H723 实板验证。
+
 ## Unreleased — 2026-12-05 FDCAN Router 主控客户端
 
 - 合入 v5 主控通信、远程电机注册与反馈、设备级复位、INS 接收及 VT03/VT13 双向通信。默认关闭客户端，独立父工程负责 Router 固件。[主控接入](Docs/FDCANRouter.md)

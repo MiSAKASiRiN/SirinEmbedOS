@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 按消息种类选择传输，专用样本与 SOURCE V1/V2 在 ECM 上走会话绑定的 UDP，握手、应答和普通事件走 TCP；CDC1 沿用原封帧。移除绕过 Logging 投递裸文本的公开接口。
+- ARM 主机回归覆盖参数读写与保存加载、订阅、采样、普通事件、重复请求、断线清理和 FIFO 完成。USB 实际吞吐和资源水位待板测。
+
 ## 2026-10-21 SirinLink 命名
 
 - 服务、Codec、公开头和 SRNOS_SirinLink/SRNOS_SIRIN_LINK 符号统一命名，移除 HostLink 当前路径和接口；同步配置、注册调用、示例和工具，无旧名别名。V2 线格式、COBS、CRC、事务和任务行为保持。

@@ -16,6 +16,16 @@ bool SRNOS_NetworkDestinationValid(const SRNOS_NetworkConfig *c, const uint8_t i
 bool SRNOS_NetworkConfigValid(const SRNOS_NetworkConfig *c)
 {
     if (!c || c->udp_port_count > SRNOS_UDP_PORT_LIMIT) return false;
+    if (c->sirin_link_udp_port || c->log_tcp_port) {
+        if (!c->enabled || !c->usb_ecm || !c->tcp_port || !c->sirin_link_udp_port ||
+            c->log_tcp_port == c->tcp_port) return false;
+        bool declared = false;
+        for (unsigned i=0; i<c->udp_port_count; ++i) {
+            if (c->udp_ports[i] == c->sirin_link_udp_port)
+                declared = c->udp_rx_select[i] == NULL;
+        }
+        if (!declared) return false;
+    }
     if (!c->enabled) return !c->ntp.enabled && !c->usb_ecm && !c->dhcp_server && !c->tcp_port && !c->mdns_hostname[0];
     if (!SRNOS_NETWORK_EXTENDED_ENABLE && (c->usb_ecm || c->dhcp_server || c->tcp_port || c->mdns_hostname[0])) return false;
     if (c->mdns_hostname[63] || c->mdns_instance[63] || c->mdns_service[31]) return false;

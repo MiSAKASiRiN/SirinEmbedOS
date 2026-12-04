@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 增加标准库 ECM 客户端，复用 V2 编解码。协议请求、日志和遥测绑定在同一 TCP 会话，支持独立打开日志和校验 UDP 会话标识、CRC、顺序。与 ARM 固件在主机网络回环上验证并发读取。
+
 ## Unreleased — srneos 包复用（2026-11-04）
 
 - 主机脚本支持包内相对导入并保留直接执行方式；统一 CLI wheel 将同一份源码安装为 `srneos._legacy`，没有新增第二套 COBS/CRC/SirinRMT 编码器。

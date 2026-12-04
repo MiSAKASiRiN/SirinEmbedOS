@@ -2,6 +2,7 @@
 #include "SirinEmbedOS/Services/Services.h"
 #include "Services/Logging/Worker/log_worker_internal.h"
 #include "usb_cdc_log_transport.h"
+#include "Services/SirinLink/ecm_transport.h"
 static bool prepared;
 static osThreadId_t worker;
 static SRNOS_LogConfig saved_config;
@@ -14,7 +15,13 @@ bool SRNOS_LoggingPrepare(uint32_t mask, SRNOS_SerialChannel *uart)
     if (prepared || osKernelGetState() == osKernelRunning) return false;
     if (((mask & SRNOS_LOG_BACKEND_UART) != 0u) != (uart != NULL)) return false;
     if (!SRNOS_LogBindUart(uart)) return false;
-    const SRNOS_LogUSBTransport usb = { NULL, SRNOS_USBCdcLogSubmit, SRNOS_USBCdcLogService };
+    SRNOS_LogUSBTransport usb = { NULL, SRNOS_USBCdcLogSubmit, SRNOS_USBCdcLogService };
+#if SRNOS_NETWORK_EXTENDED_ENABLE
+    if (SRNOS_SirinLinkECMEnabled()) {
+        usb.submit = SRNOS_SirinLinkECMLogSubmit;
+        usb.service = NULL;
+    }
+#endif
     if (mask & SRNOS_LOG_BACKEND_USB_CDC) {
         SRNOS_LogRegisterUsbTransport(&usb);
     }

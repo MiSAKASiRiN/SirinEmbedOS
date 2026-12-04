@@ -65,6 +65,11 @@ typedef struct {
     uint16_t tcp_port; /* Zero disables listener; two bounded connections. */
     char mdns_hostname[64], mdns_instance[64], mdns_service[32];
     char mdns_txt[5][100]; /* Up to five key=value strings, <=63 bytes each, <=255 wire bytes total. */
+    /* Shared ECM mode reserves the primary TCP listener and this UDP port.
+     * Declare the UDP port in udp_ports[] with a NULL selector. Zero selects generic TCP. */
+    uint16_t sirin_link_udp_port;
+    /* Optional session-bound text log listener. Requires shared ECM mode. */
+    uint16_t log_tcp_port;
 } SRNOS_NetworkConfig;
 typedef struct {
     bool enabled, ready, link_up;

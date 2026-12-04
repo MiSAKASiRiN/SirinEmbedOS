@@ -1,3 +1,4 @@
+#include "Services/USB/boot_diag.h"
 #include "thread_internal.h"
 #include "Services/Logging/Worker/log_worker_internal.h"
 #include "SirinEmbedOS/Core/C/Fault.h"
@@ -105,7 +106,9 @@ void SRNOS_LogTask(void* argument)
     const char* boot = "[ UNKNOWN  ][INFO][SRNOS_Log] Logging started.\r\n";
     (void)SRNOS_LogOutputLineEx(boot, strlen(boot), SRNOS_LOG_INFO, true);
 
-    log_loop_t context={0};SRNOS_LogServiceUsbTransport();
+    log_loop_t context={0};
+    SRNOS_BootDiagSeal();
+    SRNOS_LogServiceUsbTransport();
     const SRNOS_InternalLoop loop={log_step,log_wait,&context,0,true};SRNOS_KernelRunLoop(&loop);
 
 }

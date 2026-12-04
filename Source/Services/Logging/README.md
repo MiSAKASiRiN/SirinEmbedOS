@@ -37,7 +37,10 @@ void report_voltage(float voltage)
 
 UART 后端需要已配置且启用 TX 的独占 Serial 通道；系统预检与绑定共用校验。只有选择 UART 日志后端时才使用 `log_port`，USB/SWO 后端不会因残留的 `log_port` 配置而绑定串口。
 
-在系统启动配置中选择 `log_backends`；UART 后端还须由 Serial 配置明确分配日志用途。默认 USB CDC，SWO 默认关闭。编译期开关、所选后端和各后端等级 mask 共同决定输出范围；正常日志入队不检查物理链路是否就绪。后端绑定和选择在启动阶段冻结，冻结后的 `SRNOS_LogSetBackendMask()` 不改变配置。不默认占用 USART1，不把协议端口当备用输出口。
+在系统启动配置中选择 `log_backends`；UART 后端还须由 Serial 配置明确分配日志用途。默认使用 USB 日志后端，SWO 默认关闭。
+双 CDC 输出到 CDC0，ECM 输出到当前会话绑定的日志 TCP。两者共享级别 mask、格式化与启动文本缓存。应用统一使用 `SRNOS_LogPrintf()` 或 `SRNOS_LOGI_SRC()`。ECM 的 `usb_tx_bytes` 与 `usb_tx_drop` 分别统计本地接纳和未接纳的实时日志字节。[连接步骤及慢读行为](../../../Docs/USBHost.md)
+
+编译期开关、所选后端和各后端等级 mask 共同决定输出范围；正常日志入队不检查物理链路是否就绪。后端绑定和选择在启动阶段冻结，冻结后的 `SRNOS_LogSetBackendMask()` 不改变配置。不默认占用 USART1，不把协议端口当备用输出口。
 
 `SRNOS_Log` 使用 2 KiB 栈和 Low 优先级，通过 SDK 私有统一线程入口创建。队列的 10 ms 等待位于循环统计之外；整行格式化、投递与 USB 维护在单轮处理内。公开日志调用只入队，后台线程经已配置的非阻塞 Serial/USB sink 输出；后端拥塞可丢弃并计数。调度、资源装配、transport、输出函数和任务入口均保留在私有头内。
 

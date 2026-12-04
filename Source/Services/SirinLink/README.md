@@ -1,6 +1,6 @@
 # SirinLink
 
-SirinLink 提供 CDC1 上的命令、参数访问、控制邮箱与遥测；CDC0 继续用于日志。COBS 分帧、SRN-Link V2 字段和 CRC32 完全沿用当前线协议，C/C++ 接口统一使用 `SRNOS_`。父项目只包含 `SirinEmbedOS/Services/SirinLink/SirinLink.h` 和所需 SDK 公共头，不需要 FreeRTOS、CMSIS 或 HAL 头。
+CDC1 与 ECM 协议会话共用命令、参数、控制邮箱和遥测服务。实时样本经 CDC1 或 ECM UDP 输出，普通事件经 CDC1 或 ECM 协议 TCP 输出。文本日志独立使用 CDC0 或会话绑定的 TCP 连接。[端口与线格式](../../../Docs/USBHost.md)COBS 分帧、SRN-Link V2 字段和 CRC32 完全沿用当前线协议，C/C++ 接口统一使用 `SRNOS_`。父项目只包含 `SirinEmbedOS/Services/SirinLink/SirinLink.h` 和所需 SDK 公共头，不需要 FreeRTOS、CMSIS 或 HAL 头。
 
 ## 父项目注册
 
@@ -65,13 +65,13 @@ Telemetry 可在上述任一尚未冻结的登记阶段注册。SirinLink 关闭
 |---|---|
 | Exec / 二进制遥测流 / 控制邮箱 | 8 / 12 / 8 项 |
 | 独立只读 Telemetry 目录 / SOURCE 频率组 | 各 32 项 |
-| 消息 handler | 共 40 项；内置服务最多占 22 项，通用 Message 最多 12 项及父项目 handler 均计入总额 |
+| 消息 handler | 共 40 项；内置服务最多占 22 项，通用 Message 最多 12 项。可选诊断目录另占 3 项（带状态时 5 项），父项目 handler 同样计入总额 |
 | 发送主题 | 16 项，独立于 handler 容量 |
 | 发送槽 | 共 12 项，FIFO 最多占 8 项；完成通知复用原槽 |
 | 活动请求 | 10 项，对应工作队列 4 + 执行中 1 + 完成队列 4 + HostComm 待发送完成 1 |
 | 已完成响应重放 | 4 项，TTL 2 秒 |
-| 服务线程栈 | `SRNOS_HostComm` 3 KiB，`SRNOS_HostCmd` 2 KiB |
-| 启用 SirinLink 的保守启动 heap 预算 | 9 KiB，由私有预算函数按实际栈常量及有界队列预留汇总 |
+| 服务线程栈 | `SRNOS_HostComm` 双 CDC 为 3 KiB，ECM 为 5 KiB，`SRNOS_HostCmd` 2 KiB |
+| 启用 SirinLink 的保守启动 heap 预算 | 双 CDC 9 KiB，共享 ECM 11 KiB，包含线程栈和有界队列预留 |
 
 注册超限、重复 ID 或冲突会拒绝启动。增加注册不创建线程，不改变既有优先级与启动屏障。订阅代次、注册表和缓存属于静态存储，不增加运行期分配；具体结构大小、对齐与最终 D1 用量以对应固件的 map 为准。
 

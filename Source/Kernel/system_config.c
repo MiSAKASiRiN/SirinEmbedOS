@@ -70,6 +70,7 @@ uint32_t SRNOS_SystemHeapBudget(const SRNOS_SystemConfig *c)
     uint64_t bytes = SRNOS_KernelStartupHeapBudget(c);
     bytes += SRNOS_LoggingHeapBudget(c->logging_enabled);
     bytes += SRNOS_SirinLinkHeapBudget(c->sirin_link_enabled);
+    if (c->sirin_link_enabled && c->usb_ecm_enabled) bytes += SRNOS_SIRIN_LINK_NETWORK_STACK_EXTRA;
     bytes += SRNOS_SystemMonitorHeapBudget(c->system_monitor_enabled);
     bytes += SRNOS_NetworkHeapBudget(&c->network);
     bytes += SRNOS_EthernetHeapBudget(c->ethernet.enabled);
@@ -148,8 +149,13 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
             return SRNOS_SYSTEM_INVALID;
     if (!SRNOS_EthernetConfigValid(&c->ethernet) || !SRNOS_NetworkConfigValid(&c->network) ||
         (c->network.enabled && (c->network.usb_ecm ? (!c->usb_enabled || !c->usb_ecm_enabled) : !c->ethernet.enabled)) ||
-        (c->usb_ecm_enabled && (!SRNOS_NETWORK_EXTENDED_ENABLE || !c->usb_enabled || c->sirin_link_enabled ||
-          (c->logging_enabled && (c->log_backends & SRNOS_LOG_BACKEND_USB_CDC))))) return SRNOS_SYSTEM_INVALID;
+        (c->usb_ecm_enabled && (!SRNOS_NETWORK_EXTENDED_ENABLE || !c->usb_enabled))) return SRNOS_SYSTEM_INVALID;
+    if (c->usb_ecm_enabled) {
+        bool shared = c->network.usb_ecm && c->network.sirin_link_udp_port != 0;
+        bool usb_log = c->logging_enabled && (c->log_backends & SRNOS_LOG_BACKEND_USB_CDC);
+        if (shared != c->sirin_link_enabled || usb_log != (c->network.log_tcp_port != 0))
+            return SRNOS_SYSTEM_INVALID;
+    }
     if (c->usb_ecm_enabled && (!c->usb_ecm_identity.vendor_id || !c->usb_ecm_identity.product_id ||
         !usb_string_valid(c->usb_ecm_identity.manufacturer) || !usb_string_valid(c->usb_ecm_identity.product)))
         return SRNOS_SYSTEM_INVALID;

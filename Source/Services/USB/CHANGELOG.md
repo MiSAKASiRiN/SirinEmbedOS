@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 两个 USB 模式在日志 worker 启动时冻结同一份启动缓存，CDC0 打开或 ECM 日志连接成功绑定后重新回放。主机固件仿真已核对启动和实时文本，枚举、DTR 和物理拔插待实板测试。
+
 ## Unreleased — 独立 ECM（2026-12-05）
 
 - 增加编译/启动期显式选择的 ECM class，默认双 CDC 保留；静态四帧 RX/TX、短包/ZLP、UID 派生 MAC、网络连接/速率通知。

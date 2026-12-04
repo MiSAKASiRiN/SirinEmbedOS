@@ -60,6 +60,8 @@ set(SRNOS_SERVICES_SOURCES
   "${CMAKE_CURRENT_LIST_DIR}/SirinDiag/sirin_diag.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/SirinLink.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/sirin_link_service.c"
+  "${CMAKE_CURRENT_LIST_DIR}/SirinLink/cdc_transport.c"
+  "${CMAKE_CURRENT_LIST_DIR}/SirinLink/ecm_transport.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/imu_telemetry.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/Codec/COBS.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/Codec/Protocol.c"

@@ -1119,31 +1119,6 @@ size_t SRNOS_SirinLinkCoreDiscardTopic(SRNOS_SirinLinkContext *link,
     return discarded;
 }
 
-SRNOS_SirinLinkResult SRNOS_SirinLinkCoreSubmitLog(SRNOS_SirinLinkContext *link,
-                                      const uint8_t *line,
-                                      size_t len)
-{
-    if ((link == NULL) || (link->initialized == 0u) ||
-        (line == NULL) || (len == 0u) ||
-        (len > SRNOS_PROTOCOL_FRAME_SLOT_SIZE)) {
-        return SRNOS_SIRIN_LINK_ERR_PARAM;
-    }
-    bool replaced = false;
-    const int slot_index = reserve_slot(link, SRNOS_SIRIN_LINK_QOS_LOG, 0u,
-                                        0u, 0u, &replaced, SRNOS_SIRIN_LINK_LATEST,
-                                        0u, NULL, 0);
-    if (slot_index < 0) {
-        return SRNOS_SIRIN_LINK_ERR_FULL;
-    }
-    if (!SRNOS_Memory_Copy(
-        SRNOS_Memory_MutableBytes(link->slots[slot_index].data,
-                               SRNOS_PROTOCOL_FRAME_SLOT_SIZE),
-        SRNOS_Memory_Bytes(line, len))) { cancel_slot(link,slot_index); return SRNOS_SIRIN_LINK_ERR_BUFFER; }
-    if(!finish_slot(link, slot_index, SRNOS_SIRIN_LINK_QOS_LOG, 0u, 0u, 0u, 0u,
-                len, replaced, NULL, 0)) return SRNOS_SIRIN_LINK_ERR_BUSY;
-    return SRNOS_SIRIN_LINK_OK;
-}
-
 SRNOS_SirinLinkResult SRNOS_SirinLinkCoreSendResponse(SRNOS_SirinLinkContext *link,
                                          uint8_t service,
                                          uint8_t message,
@@ -1213,7 +1188,7 @@ SRNOS_SirinLinkResult SRNOS_SirinLinkCoreServiceTx(SRNOS_SirinLinkContext *link)
     link_unlock(link);
 
     const SRNOS_SirinLinkCoreTxResult tx_status =
-        link->config.tx_submit(link->config.user, slot->data, slot->len);
+        link->config.tx_submit(link->config.user, slot->kind, slot->service, slot->message, slot->data, slot->len);
     if (tx_status == SRNOS_SIRIN_LINK_TX_ACCEPTED) {
         link->stats.transport_connected = 1u;
         if (slot->qos == SRNOS_SIRIN_LINK_QOS_CONTROL) {

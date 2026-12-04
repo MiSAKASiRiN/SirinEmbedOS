@@ -11,8 +11,8 @@
 | 接 DR16、WFLY W.Bus 或 VT02/VT12 | [各来源的通道与按键](../Source/Services/RemoteControl/README.md) · [W.Bus 校准](../Source/Services/RemoteControl/WBus/README.md) · [VT02/VT12 专题](VT02VT12.md) · [VT02/VT12 示例](../Examples/VT02VT12/README.md) |
 | 接入裁判系统、普通 UART、RS485 和 H12H | [裁判系统](../Source/Services/Referee/README.md) · [Serial](../Source/IO/Serial/README.md) · [RS485 / Modbus](../Source/IO/RS485/README.md) · [H12H](../Source/Devices/H12H/README.md) |
 | 注册输入来源和业务消息 | [Input 与 SirinRMT](../Source/Services/Input/README.md) · [Message 路由](../Source/Services/Message/README.md) |
-| 连接 USB 主机，注册命令与遥测流 | [双 CDC](../Source/Services/USB/README.md) · [SirinLink 服务 API](../Source/Services/SirinLink/README.md) · [线协议](SirinLink.md) |
-| 使用 USB 网卡连接 SirinDiag | [CDC-ECM 与网络](../Source/Services/Network/README.md) · [诊断协议与父项目描述符](../Source/Services/SirinDiag/README.md) |
+| 连接 USB 主机，注册命令与遥测流 | [CDC / ECM 主机会话](USBHost.md) · [SirinLink 服务 API](../Source/Services/SirinLink/README.md) · [线协议](SirinLink.md) |
+| 提供可选设备描述、模型引用和来源健康状态 | [CDC-ECM 与网络](../Source/Services/Network/README.md) · [诊断协议与父项目描述符](../Source/Services/SirinDiag/README.md) |
 | 使用 Ethernet、UDP、Ping 和 NTP | [LAN8720](../Source/Devices/LAN8720/README.md) · [Ethernet](../Source/IO/Ethernet/README.md) · [Network](../Source/Services/Network/README.md) · [Clock](../Source/Services/Clock/README.md) |
 
 ## 总线、设备与算法

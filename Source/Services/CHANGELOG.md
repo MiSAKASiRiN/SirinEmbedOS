@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 装配独立的双 CDC、ECM 传输适配器，将 SirinDiag 目录与状态注册到现有 HostComm。Logging 输出共享格式化文本。两种模式的父项目固件通过编译与主机协议对照。
+
 ## Unreleased — Clock 与 NTP
 
 - 2026-10-21：增加 Clock 绝对时间映射与 Network 可选 SNTPv4 客户端；无授时仅维护 uptime，失联保持本地推算，现有控制计时不变。新增公共头和网络结构须整体重编译，无新增任务。

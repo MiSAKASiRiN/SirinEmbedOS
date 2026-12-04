@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 在共享 ECM 模式将现有两个 TCP 槽分给协议与日志监听器，配置校验检查端口占用和专用 UDP 声明。通用单监听器继续使用两槽。已验证 lwIP 监听器创建、同槽重复接入拒绝，以及日志槽满时协议槽仍可写。
+
 ## Unreleased — ECM/TCP（2026-12-05）
 
 - 增加可选 ECM backend、DHCP 单主机固定租期、mDNS 和两个 TCP stream 槽。应用仅使用无 lwIP 类型的公共接口。

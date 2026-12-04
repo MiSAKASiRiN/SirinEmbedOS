@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- Logging 向当前 USB 模式投递，CDC0 与 ECM 日志 TCP 共用过滤、格式化与启动缓存。验证固定输入产生相同的正文、CRLF 与回放顺序；ECM 实时日志遇满返回丢弃，协议查询可继续。
+
 ## Unreleased — 2026-11-11 配置与资源合同
 
 - 系统预检与 UART 绑定复用 TX 能力校验；仅选中 UART 后端时使用 log_port，USB/SWO 配置不会意外绑定残留串口。

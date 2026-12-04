@@ -31,7 +31,7 @@ SirinEmbedOS是一个基于OmniCtrl系列机器人主控板（开源地址：[RM
 
 在本项目中，任何总线和可复用的硬件外设都应该使用SirinEmbedOS提供的接口，每个总线都有一个专门的Router Task（如CAN/SPI/I2C等）对其进行管理，避免父项目直接操作总线导致的冲突和不可预期的行为。父项目可以通过SirinEmbedOS提供的接口注册自己的业务回调，SirinEmbedOS会在总线接收到数据时调用这些回调。
 
-本项目默认对外暴露两个USB Device设备，其中一个是CDC虚拟串口，可以使用SDK提供的接口进行日志输出和调试，另一个是SirinLink协议设备，可以使用SDK提供的接口进行业务数据传输。父项目可以通过SirinEmbedOS提供的接口注册自己的业务回调，SirinEmbedOS会在接收到SirinLink协议数据时调用这些回调。
+默认 USB 复合设备提供两个 CDC 串口。CDC0 输出普通文本日志，CDC1 使用 SirinLink V2 承载命令、参数和遥测。父项目也可在启动配置选择 USB ECM，在同一个主机会话中通过 TCP 操作参数与命令、通过 UDP 接收遥测，并独立打开 TCP 日志。两种模式使用同一套注册、采样和日志接口。[USB 主机接入](Docs/USBHost.md)
 
 本项目自带一些协议的解析和封装，如VT02 VT03 WFLY等，CAN总线自带DJI RM系列电机、达妙系列电机等，可进行扩展。同时还自定义了一些协议，如SirinLink是基于COBS分帧进行的Raw传输协议、SirinRMT是遥控数据协议（可能在后续更新协议规定，不保证向下兼容，也可以由父项目自定义）。注意协议间层级不一样，如SirinLink可以跑在UART上，然后实现SirinRMT over SirinLink等。
 
@@ -65,7 +65,7 @@ cmake --build --preset Debug
 | 接 CAN 电机或使用原始 CAN FD | 四路 CAN 在启动时分别选择 Classic 或 FD。现有电机适配器使用 Classic 1 Mbit/s。[电机型号与示例](Source/Devices/Motors/README.md) · [CAN](Source/IO/CAN/README.md) · [FD 示例](Examples/CANFD/README.md) |
 | 接串口协议、裁判系统或 RS485 设备 | 配置物理端口后为它指定一个所有者，应用和内置协议通过同一套通道接口收发。[Serial](Source/IO/Serial/README.md) · [裁判系统](Source/Services/Referee/README.md) · [RS485](Source/IO/RS485/README.md) |
 | 读取输入、处理业务消息 | Input 提供各来源的一致快照和事件，Message 按 service/type 分发，SirinRMT 可携带通道、按键、相对增量或车体系平面速度。[Input](Source/Services/Input/README.md) · [Message](Source/Services/Message/README.md) · [组合示例](Examples/InputMessages/README.md) |
-| 看日志、订阅遥测、调参并保存 | 一个 USB 复合设备提供两个 CDC 串口。CDC0 输出文本日志，CDC1 提供 SirinLink 命令、遥测和参数访问。可写业务参数支持显式保存到 EEPROM。[日志](Source/Services/Logging/README.md) · [参数与遥测示例](Examples/Parameters/README.md) · [主机 CLI](Tools/CmdLineTool/README.md) |
+| 看日志、订阅遥测、调参并保存 | 默认使用 CDC0 日志与 CDC1 协议，ECM 通过网络提供相同的业务接口。可写业务参数支持显式保存到 EEPROM。[日志](Source/Services/Logging/README.md) · [参数与遥测示例](Examples/Parameters/README.md) · [主机 CLI](Tools/CmdLineTool/README.md) |
 | 使用板载传感器与存储 | 读取 IMU、环境和姿态，查询温控状态；EEPROM 保存身份、校准和业务参数，NOR 提供黑匣子记录。当前构建提供这两类存储接口，未集成 FatFs。[Sensors](Docs/Sensors.md) · [INS](Docs/INS.md) · [EEPROM](Docs/Storage.md) · [黑匣子](Source/Services/Blackbox/README.md) |
 | 使用以太网与系统诊断 | LAN8720、静态 IPv4、UDP/Ping 和 NTP，另有 ADC、CPU、任务运行和异常记录。[Network](Source/Services/Network/README.md) · [Clock](Source/Services/Clock/README.md) · [系统监测](Source/Services/SystemMonitor/README.md) · [Fault](Source/Core/README.md) |
 

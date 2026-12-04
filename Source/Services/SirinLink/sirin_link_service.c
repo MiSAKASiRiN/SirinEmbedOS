@@ -1,8 +1,9 @@
 #include "host_comm_internal.h"
+#include "ecm_transport.h"
 #include "imu_calibration_protocol.h"
 #include "thread_internal.h"
 #include "SirinEmbedOS/Services/Services.h"
-#include "Services/Logging/debug_port_internal.h"
+#include "cdc_transport.h"
 #include "SirinEmbedOS/Services/Parameters/SirinLink/ParameterProtocol.h"
 #include "SirinEmbedOS/Diagnostics/Watch/Watch.h"
 #include "cmsis_os2.h"
@@ -16,27 +17,6 @@ static osThreadId_t comm_thread, command_thread;
 SRNOS_DEBUG_WATCH_BSS volatile SRNOS_DbgSirinLink SRNOS_DebugSirinLink;
 static uint32_t now_ms(void *user) { (void)user; return HAL_GetTick(); }
 static uint32_t cycles(void *user) { (void)user; return DWT->CYCCNT; }
-static bool transport_init(void *user) { (void)user; SRNOS_DebugPortInit(); return true; }
-static bool transport_start(void *user, TaskHandle_t task, uint32_t bits)
-{
-    (void)user; SRNOS_DebugPortRegisterTxServiceTask(task);
-    return SRNOS_DebugPortStartRx(task,bits) == SRNOS_DEBUG_PORT_RX_OK;
-}
-static size_t transport_read(void *user, uint8_t *data, size_t size) { (void)user; return SRNOS_DebugPortRead(data,size); }
-static uint32_t transport_overflow(void *user) { (void)user; return SRNOS_DebugPortGetRxOverflowBytes(); }
-static uint32_t transport_generation(void *user) { (void)user; return SRNOS_DebugPortGetSessionGeneration(); }
-static bool transport_connected(void *user) { (void)user; return SRNOS_DebugPortIsConfigured(); }
-static bool transport_complete(void *user, bool *success) { (void)user; return SRNOS_DebugPortTakeTxComplete(success); }
-static SRNOS_SirinLinkCoreTxResult transport_submit(void *user, const uint8_t *data, size_t size)
-{
-    (void)user;
-    switch (SRNOS_DebugPortTryTransmit(data,size)) {
-    case SRNOS_DEBUG_PORT_WRITE_OK: return SRNOS_SIRIN_LINK_TX_ACCEPTED;
-    case SRNOS_DEBUG_PORT_WRITE_FULL: return SRNOS_SIRIN_LINK_TX_BUSY;
-    case SRNOS_DEBUG_PORT_WRITE_NOT_CONFIGURED: return SRNOS_SIRIN_LINK_TX_DISCONNECTED;
-    default: return SRNOS_SIRIN_LINK_TX_ERROR;
-    }
-}
 static uint16_t storage_work(void *user, uint8_t service, uint8_t message,
  const uint8_t *request, size_t size, uint8_t *response, size_t capacity,
  size_t *length, uint8_t *flags)
@@ -65,7 +45,12 @@ static void snapshot(const SRNOS_SirinLinkSnapshot *s, void *user)
     (void)user;
     SRNOS_DbgBegin(&SRNOS_DebugSirinLink.h);
     SRNOS_DebugSirinLink.started=s->started;
+    /* This legacy counter describes the CDC1 endpoint; transport_connected
+     * below reports the active SirinLink session for either USB mode. */
     SRNOS_DebugSirinLink.usb_configured=s->link.transport_connected;
+#if SRNOS_NETWORK_EXTENDED_ENABLE
+    if (SRNOS_SirinLinkECMEnabled()) SRNOS_DebugSirinLink.usb_configured=0;
+#endif
     SRNOS_DebugSirinLink.rx_frames=s->link.rx_frames;
     SRNOS_DebugSirinLink.rx_bytes=s->link.rx_bytes;
     SRNOS_DebugSirinLink.tx_frames=s->link.tx_frames;
@@ -122,15 +107,20 @@ bool SRNOS_SirinLinkPrepareEx(bool enable_usb, bool storage, SRNOS_SirinLinkSetu
     application_setup=setup; application_user=user;
     SRNOS_DbgZero(&SRNOS_DebugSirinLink,sizeof(SRNOS_DebugSirinLink));
     SRNOS_DbgInit(&SRNOS_DebugSirinLink.h,SRNOS_DBG_MODULE_SIRIN_LINK,0,sizeof(SRNOS_DebugSirinLink));
-    const SRNOS_SirinLinkConfig config = {
-      .transport={NULL,transport_init,transport_start,transport_read,transport_overflow,
-                  transport_submit,transport_complete,transport_connected,transport_generation},
+    SRNOS_SirinLinkConfig config = {
+      .transport=*SRNOS_SirinLinkCDCTransport(),
       .now_ms=now_ms,.cycles=cycles,.clock_user=NULL,
       .tx_storage=tx_storage,.tx_storage_size=sizeof(tx_storage),
       .rx_drain_buffer=rx_drain,.rx_drain_buffer_size=sizeof(rx_drain),
       .project_setup=setup_link,.snapshot=snapshot,.project_user=NULL,
       .task_wait_ms=1,.snapshot_period_ms=100,
     };
+#if SRNOS_NETWORK_EXTENDED_ENABLE
+    if (SRNOS_SirinLinkECMEnabled()) {
+        config.transport = *SRNOS_SirinLinkECMTransport();
+        config.transport_poll_ms = 5;
+    }
+#endif
     if (SRNOS_SirinLinkConfigure(&config)!=SRNOS_SIRIN_LINK_OK ||
         SRNOS_SirinLinkPrepareLink()!=SRNOS_SIRIN_LINK_OK) return false;
     prepared=true; return true;
@@ -141,7 +131,10 @@ bool SRNOS_SirinLinkStart(void)
     if (!SRNOS_SirinLinkInitResources()) return false;
     const osThreadAttr_t command={.name="SRNOS_HostCmd",.stack_size=SRNOS_SIRIN_LINK_COMMAND_STACK_BYTES,.priority=osPriorityLow1};
     /* Stack constants also feed this service's startup heap reservation. */
-    const osThreadAttr_t comm={.name="SRNOS_HostComm",.stack_size=SRNOS_SIRIN_LINK_COMM_STACK_BYTES,.priority=osPriorityNormal};
+    osThreadAttr_t comm={.name="SRNOS_HostComm",.stack_size=SRNOS_SIRIN_LINK_COMM_STACK_BYTES,.priority=osPriorityNormal};
+#if SRNOS_NETWORK_EXTENDED_ENABLE
+    if (SRNOS_SirinLinkECMEnabled()) comm.stack_size += SRNOS_SIRIN_LINK_NETWORK_STACK_EXTRA;
+#endif
     command_thread=SRNOS_KernelThreadNew(SRNOS_SirinLinkWorkerTask,NULL,&command);
     if (!command_thread) return false;
     comm_thread=SRNOS_KernelThreadNew(SRNOS_SirinLinkTask,NULL,&comm);

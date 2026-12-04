@@ -1,4 +1,4 @@
-# 双 CDC USB 服务
+# USB 设备与主机连接
 
 本服务装配双 CDC、日志/SirinLink 传输、描述符与协议栈生命周期；板级 PCD、FIFO、端点及 PA11/12 接线由 Board/Support/USB 持有。CDC0 用于 ASCII 日志，CDC1 用于 SirinLink 二进制协议。
 
@@ -42,7 +42,9 @@ python3 -m serial.tools.list_ports -v
 USB 准备失败仍返回 false。描述符中的 host MAC 与设备侧 MAC 分离，均由 UID
 生成 locally administered unicast 地址；设备身份使用完整 UID。
 
-这是双 CDC 的替代 personality，不能同时开启 CDC 日志/SirinLink。原默认构建不启用
+在 ECM personality 下，SirinLink 和普通日志使用网络传输。主机必须先握手，随后可同时使用参数、UDP 遥测和绑定的 TCP 日志。[主机会话](../../../Docs/USBHost.md)
+
+默认构建不启用
 ECM，也不保留 ECM/TCP 的大缓冲。ECM Class 使用静态 RX/TX 各 4 帧，组帧以短包/ZLP
 结束，不把 USB 包边界误作 Ethernet 帧边界；满/超限帧丢弃，TX 排队寿命 100 ms。
 USB IRQ 不分配内存、不调用网络栈，网络 worker 是帧消费者。

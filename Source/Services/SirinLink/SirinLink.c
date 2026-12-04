@@ -1,4 +1,5 @@
 #include "host_comm_internal.h"
+#include "Services/SirinDiag/diag_internal.h"
 #include "thread_internal.h"
 #include "Services/Telemetry/telemetry_internal.h"
 #include "SirinEmbedOS/Kernel/Thread.h"
@@ -207,12 +208,17 @@ static void link_unlock(void *user)
     SRNOS_SIRIN_LINK_EXIT_CRITICAL();
 }
 
-static SRNOS_SirinLinkCoreTxResult transport_submit(void *user,
+static SRNOS_SirinLinkCoreTxResult transport_submit(void *user, uint8_t kind, uint8_t service, uint8_t message,
                                              const uint8_t *data,
                                              size_t length)
 {
     (void)user;
-    return s_config.transport.tx_submit(s_config.transport.user, data, length);
+    const bool sample = kind == SRNOS_PROTOCOL_KIND_EVENT &&
+        service == SRNOS_SIRIN_LINK_SERVICE_TELEMETRY &&
+        (message == SRNOS_SIRIN_LINK_TELEMETRY_MESSAGE_SAMPLE ||
+         message == SRNOS_SIRIN_LINK_TELEMETRY_MESSAGE_SOURCE_DATA ||
+         message == SRNOS_SIRIN_LINK_TELEMETRY_MESSAGE_SOURCE_DATA_V2);
+    return s_config.transport.tx_submit(s_config.transport.user, sample, data, length);
 }
 
 static exec_entry_t *find_exec(uint16_t command_id)
@@ -366,6 +372,8 @@ static uint16_t handle_source_subscribe(void *user,const SRNOS_ProtocolView *r,u
     if(r->payload_len<5 || !r->payload[4] || r->payload[4]>SRNOS_TELEMETRY_CAPACITY ||
         r->payload_len!=5u+r->payload[4]*width)return SRNOS_SIRIN_LINK_STATUS_BAD_LENGTH;
     if(!source_hash_matches(r))return SRNOS_SIRIN_LINK_STATUS_CONFLICT;
+    if (s_config.transport.samples_ready && !s_config.transport.samples_ready(s_config.transport.user))
+        return SRNOS_SIRIN_LINK_STATUS_BUSY;
     uint16_t rates[SRNOS_TELEMETRY_CAPACITY]={0};uint8_t versions[SRNOS_TELEMETRY_CAPACITY]={0};uint32_t seen=0;
     for(unsigned i=0;i<s_source_count;++i){rates[i]=s_sources[i].rate_hz;versions[i]=s_sources[i].version;}
     for(unsigned n=0;n<r->payload[4];++n) {
@@ -543,6 +551,8 @@ static uint16_t handle_subscribe(void *user,
     }
     if (request->payload[6] > 1u || (enabled && entry->extended.required_period_us &&
         period_us != entry->extended.required_period_us)) return SRNOS_SIRIN_LINK_STATUS_INVALID_ARGUMENT;
+    if (enabled && s_config.transport.samples_ready && !s_config.transport.samples_ready(s_config.transport.user))
+        return SRNOS_SIRIN_LINK_STATUS_BUSY;
     if(entry->extended.validate) {
         uint16_t result=entry->extended.validate(entry->user,enabled,period_us);
         if(result!=SRNOS_SIRIN_LINK_STATUS_OK) return result;
@@ -715,6 +725,7 @@ static void poll_once(void)
         s_config.transport.session_generation(s_config.transport.user) : s_transport_generation;
     if (((s_transport_connected != 0u) && !connected) || generation!=s_transport_generation) {
         clear_all_telemetry_subscriptions();
+        SRNOS_DiagResetSession();
         SRNOS_SirinLinkCoreResetSession(&s_link); ++s_session;
         s_completion_pending=false;
     }
@@ -759,6 +770,7 @@ static void poll_once(void)
     SRNOS_SirinLinkCoreDrainDeliveries(&s_link);
     if (connected) {
         (void)SRNOS_SirinLinkCoreServiceTx(&s_link);
+        SRNOS_DiagPoll(link_now_ms(NULL));
         poll_telemetry_sources(link_now_ms(NULL));
         /* At most one bounded pump per registered stream per iteration. */
         for(unsigned n=0;n<SRNOS_SIRIN_LINK_TELEMETRY_COUNT;n++) {
@@ -915,6 +927,8 @@ static uint32_t next_wait_ms(void)
         if(s_link.in_flight<0 && (s_completion_pending || SRNOS_SirinLinkCoreHasPendingTx(&s_link)) &&
             s_config.task_wait_ms<wait)wait=s_config.task_wait_ms;
     }
+    if (s_config.transport_poll_ms && wait > s_config.transport_poll_ms)
+        wait = s_config.transport_poll_ms;
     return wait;
 }
 static bool comm_wait(void *arg)
@@ -1120,16 +1134,6 @@ SRNOS_SirinLinkResult SRNOS_SirinLinkTakeControl(uint16_t channel,
     }
     return SRNOS_SirinLinkCoreControlTake(&s_link, channel, out, out_cap, out_len,
                                  generation, deadline_us, received_ms);
-}
-
-SRNOS_SirinLinkResult SRNOS_SirinLinkSubmitLog(const uint8_t *line,
-                                            size_t length)
-{
-    if (s_link_ready == 0u) {
-        return SRNOS_SIRIN_LINK_ERR_BUSY;
-    }
-    const SRNOS_SirinLinkResult result=SRNOS_SirinLinkCoreSubmitLog(&s_link,line,length);
-    if(result==SRNOS_SIRIN_LINK_OK)wake_comm();return result;
 }
 
 SRNOS_SirinLinkResult SRNOS_SirinLinkPublishEvent(

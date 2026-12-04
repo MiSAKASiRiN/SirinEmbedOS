@@ -134,8 +134,6 @@ SRNOS_SirinLinkResult SRNOS_SirinLinkTakeControl(uint16_t channel,
                                               uint32_t *generation,
                                               uint32_t *deadline_us,
                                               uint32_t *received_ms);
-SRNOS_SirinLinkResult SRNOS_SirinLinkSubmitLog(const uint8_t *line,
-                                            size_t length);
 SRNOS_SirinLinkResult SRNOS_SirinLinkPublishEvent(
     uint8_t service,
     uint8_t message,

@@ -223,7 +223,7 @@ static bool initialize(const SRNOS_EthernetStatus *eth)
         if(!ports[SRNOS_UDP_PORT_LIMIT]||udp_bind(ports[SRNOS_UDP_PORT_LIMIT],IP_ADDR_ANY,listener.port)!=ERR_OK)return false;
         udp_recv(ports[SRNOS_UDP_PORT_LIMIT],udp_received,(void *)(uintptr_t)SRNOS_UDP_PORT_LIMIT);
     }
-    return SRNOS_NTPInitialize(&configuration.ntp,&interface) && SRNOS_NetworkTCPInitialize(configuration.tcp_port) && SRNOS_NetworkLocalInitialize(&configuration,&interface);
+    return SRNOS_NTPInitialize(&configuration.ntp,&interface) && SRNOS_NetworkTCPInitialize(&configuration) && SRNOS_NetworkLocalInitialize(&configuration,&interface);
 }
 static void flush(void)
 {

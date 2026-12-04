@@ -181,14 +181,14 @@ Network 只保存一个在 Prepare 前绑定、随后冻结的私有系统 datag
 父项目配置头设置 `SRNOS_NETWORK_EXTENDED_ENABLE=1`；默认 0，保留现有双 CDC 和
 8 KiB lwIP heap。启用后的 lwIP heap 为 32 KiB，必须重新核对父项目内存预算。
 启动时设置 `usb_enabled=true`、`usb_ecm_enabled=true`、`network.enabled=true`、
-`network.usb_ecm=true`；关闭 CDC SirinLink 与 USB CDC 日志。两种 USB personality 互斥，
+`network.usb_ecm=true`。通过 `sirin_link_udp_port` 选择共享 SirinLink，由 `log_tcp_port` 启用会话内文本日志。两种 USB personality 互斥，
 不能在运行期切换。ECM 不需要开启 LAN8720。
 
-`network.tcp_port` 为单一监听端口。两个连接槽的 RX/TX 分别为 4096 B，
+通用 TCP 模式的 `network.tcp_port` 为单一监听端口。两个连接槽的 RX/TX 分别为 4096 B，
 `TCPGetStatus(slot)` 提供连接 token、对端和读写容量，`TCPRead/Write` 非阻塞拷贝。
 Write 整段接纳或返回 0；Read 取走的字节由 worker 更新 TCP 窗口；Close 排空 SDK TX
 后发送 FIN，2 秒内仍无法排空则终止。连接 token 避免旧连接操作影响新连接。
-第三条连接在 TCP 层拒绝，应用负责在第二槽回复自己的 BUSY 协议。
+通用 TCP 允许两个应用连接。使用共享 SirinLink 时，槽 0 专属协议，槽 1 专属日志，各监听器只接纳一个连接。两条 TCP 缓冲分别处理背压。父项目将遥测 UDP 端口列入 `udp_ports[]`，选择器为 NULL，由 HostComm 独占消费。[端口配置和会话格式](../../../Docs/USBHost.md)
 
 `network.dhcp_server` 仅允许 ECM，`dhcp_peer` 指定同子网内的唯一直连主机地址。
 支持 Discover/Request/Inform、固定 1 小时租期；不发 Router/DNS 选项，不实现共享网段

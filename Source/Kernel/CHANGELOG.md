@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 启动预检关联 SirinLink、ECM、日志后端与端口所有权，选择适配器后准备 Logging。共享 ECM 的 HostComm 栈和保守启动预算增加 2048 B。验收父项目的配置校验通过，实板栈水位待测。
+
 ## Unreleased — 2026-12-05
 
 - 接入主控链路的启动顺序、控制器占用校验及远程 VT 输入预算。

@@ -14,6 +14,7 @@ typedef enum {
 typedef uint32_t (*SRNOS_SirinLinkCoreNowMsFn)(void *user);
 typedef uint32_t (*SRNOS_SirinLinkCoreCyclesFn)(void *user);
 typedef SRNOS_SirinLinkCoreTxResult (*SRNOS_SirinLinkCoreTxSubmitFn)(void *user,
+                                                      uint8_t kind, uint8_t service, uint8_t message,
                                                       const uint8_t *data,
                                                       size_t len);
 typedef void (*SRNOS_SirinLinkCoreLockFn)(void *user);
@@ -165,9 +166,6 @@ SRNOS_SirinLinkResult SRNOS_SirinLinkCorePublish(SRNOS_SirinLinkContext *link,
 size_t SRNOS_SirinLinkCoreDiscardTopic(SRNOS_SirinLinkContext *link,
                               uint8_t service,
                               uint8_t message);
-SRNOS_SirinLinkResult SRNOS_SirinLinkCoreSubmitLog(SRNOS_SirinLinkContext *link,
-                                      const uint8_t *line,
-                                      size_t len);
 SRNOS_SirinLinkResult SRNOS_SirinLinkCoreSendResponse(SRNOS_SirinLinkContext *link,
                                          uint8_t service,
                                          uint8_t message,

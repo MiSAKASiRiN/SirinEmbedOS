@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05 USB 主机会话
+
+- 用协议服务 0x30 代替独立网络会话。父项目在启动时注册描述对象与可选健康回调，信号绑定共享 Telemetry 句柄。已在两种传输下核对可选服务、分页、CRC、状态与监视，原 SirinDiag App 需适配新协议。
+
 ## 2026-12-05
 
 - 引入 profile 1 数值诊断会话，复用 SDK 的 SirinLink V2 编码、COBS 和 CRC。父项目提供设备和来源描述、信号、样本及状态数据。

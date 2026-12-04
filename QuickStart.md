@@ -83,6 +83,8 @@ SDK 在配置冻结后创建列表中的任务。上板后可在调试器观察 
 | 发布只读测量值 | 启动时声明 `SRNOS::Telemetry::Value<T>`，采样后调用 `Publish(value, sampled_us)`，采样时间取自 `SRNOS_TimeUs()`。 | 在 CDC1 上通过 SirinLink 发现和订阅最新值。该值只读，保存在 RAM。[Telemetry 示例](Examples/Telemetry/app_main.cpp) |
 | 允许调参、断电后恢复 | 声明 `SRNOS::Parameters::Persistent<T>`，给定稳定 ID、名称、默认值和范围，在配置回调设置应用 ID 和兼容版本。关联参数在业务周期边界读取一致快照。 | WRITE 修改 RAM，可用 `srneos parameters persist --cdc1 CDC1_PATH` 显式将快照保存到板载 EEPROM。启用启动加载后，SDK 在放行业务线程前尝试恢复；空白或无效记录使用声明默认值。[参数完整示例](Examples/Parameters/app_main.cpp) · [保存与加载](Docs/Storage.md) |
 
+父项目选用 ECM 时，同一份注册经协议 TCP 和遥测 UDP 提供，日志在握手后另开 TCP 连接。[ECM 配置与客户端](Docs/USBHost.md)
+
 主机命令中的 `CDC0_PATH`、`CDC1_PATH` 换为实际设备路径。安装 `srneos` 后，可使用 `srneos connect usb --list` 找到端口，使用 `srneos telemetry list --cdc1 CDC1_PATH` 查看遥测目录。C 应用也可调用 `SRNOS_TelemetryRegister()` 和 `SRNOS_ParametersRegisterPersistent()` 进行注册。[主机 CLI](Tools/CmdLineTool/README.md)
 
 ## 配置和外设

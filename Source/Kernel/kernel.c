@@ -1,3 +1,4 @@
+#include "Services/SirinLink/ecm_transport.h"
 #include "IO/Ethernet/ethernet_internal.h"
 #include "Services/Network/network_internal.h"
 #include "thread_internal.h"
@@ -163,6 +164,10 @@ void SRNOS_KernelStart(void)
     configASSERT(SRNOS_MessageTransportPrepare(&draft.messages));
     configASSERT(SRNOS_RemoteControlConfigure(&draft.remote) == 0);
     configASSERT(SRNOS_RefereeConfigure(draft.referee_port) == 0);
+#if SRNOS_NETWORK_EXTENDED_ENABLE
+    if (draft.usb_ecm_enabled && draft.sirin_link_enabled)
+        SRNOS_SirinLinkECMConfigure(&draft.network);
+#endif
     if (draft.logging_enabled) {
         SRNOS_SerialChannel *log_channel = (draft.log_backends & SRNOS_LOG_BACKEND_UART) ?
             SRNOS_SerialGetChannel(draft.log_port) : NULL;
