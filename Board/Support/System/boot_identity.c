@@ -1,8 +1,12 @@
 #include "SirinEmbedOS/Kernel/System.h"
+#include "SirinEmbedOS/Config.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include <string.h>
 #include "kernel_internal.h"
 #include "stm32h7xx_hal.h"
 
-/* Fixed STM32H723 RNG v3.2. Startup owns it; no IRQ, DMA or runtime service.
+/* Fixed STM32H723 RNG v3.2. Boot identity and optional diagnostic session entropy; no IRQ or DMA.
  * Conditioning/health-test sequence follows ST's HAL RNG initialization.
  * HSI48 is already enabled by the board clock configuration. */
 static uint64_t boot_id;
@@ -45,7 +49,56 @@ bool SRNOS_BoardBootIdentityInitialize(void)
         if (wait_ready(&low) && wait_ready(&high) && low!=high)
             boot_id=((uint64_t)high<<32)|low;
     }
+#if !SRNOS_NETWORK_EXTENDED_ENABLE
     CLEAR_BIT(RNG->CR,RNG_CR_RNGEN);
     __HAL_RCC_RNG_CLK_DISABLE();
+#endif
     return boot_id!=0;
+}
+
+bool SRNOS_SystemUniqueId(uint8_t out[12]) {
+    if (!out)
+        return false;
+    uint32_t words[3] = {HAL_GetUIDw0(), HAL_GetUIDw1(), HAL_GetUIDw2()};
+    memcpy(out, words, sizeof(words));
+    return true;
+}
+bool SRNOS_SystemRandomWord(uint32_t *out) {
+    if (!SRNOS_NETWORK_EXTENDED_ENABLE || !out || __get_IPSR() ||
+        xTaskGetSchedulerState() != taskSCHEDULER_RUNNING)
+        return false;
+    bool ok = false;
+    taskENTER_CRITICAL();
+    static bool recovering;
+    if (RNG->CR & RNG_CR_CONDRST) {
+        taskEXIT_CRITICAL();
+        return false;
+    }
+    if (recovering) {
+        CLEAR_BIT(RNG->SR, RNG_SR_SEIS);
+        recovering = false;
+    }
+    uint32_t status = RNG->SR;
+    if (status & RNG_SR_SEIS) {
+        if (status & RNG_SR_SECS) {
+            /* ST conditioning reset sequence, split across calls: never poll
+             * with interrupts masked and never return suspect random data. */
+            SET_BIT(RNG->CR, RNG_CR_CONDRST);
+            CLEAR_BIT(RNG->CR, RNG_CR_CONDRST);
+            recovering = true;
+        } else
+            CLEAR_BIT(RNG->SR, RNG_SR_SEIS);
+        taskEXIT_CRITICAL();
+        return false;
+    }
+    if ((status & RNG_SR_DRDY) &&
+        !(status & (RNG_SR_CECS | RNG_SR_SECS | RNG_SR_CEIS | RNG_SR_SEIS))) {
+        uint32_t value = RNG->DR;
+        if (!(RNG->SR & (RNG_SR_CECS | RNG_SR_SECS | RNG_SR_CEIS | RNG_SR_SEIS))) {
+            *out = value;
+            ok = true;
+        }
+    }
+    taskEXIT_CRITICAL();
+    return ok;
 }

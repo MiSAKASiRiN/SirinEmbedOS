@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — 可选 ECM/TCP 网络扩展（2026-12-05）
+
+- 新增显式编译开关、独立 USB ECM、固定直连 DHCP、mDNS、双槽有界 TCP 公共 API；不开放旧 CDC 命令服务。
+- 新增 silicon UID 与非阻塞硬件随机数接口，种子错误恢复跨调用完成，不使用弱随机数作为诊断会话令牌。
+- 新增 SirinDiag 数值协议公共接口，项目提供 USB 身份、Bonjour 身份、JSON 目录和采样。默认双 CDC Minimal 与诊断父项目均已构建，主机回环通过实际 Swift 通信核心验证，本次未烧录。
+- 线程、资源和 API 说明见 [Network](Source/Services/Network/README.md) 与 [USB](Source/Services/USB/README.md)。这是 main 基线上的本地扩展，尚未提交或发布。
+
 ## Unreleased — 2026-11-20
 
 - 在 MP257-M33 分支以 DMMotor 替换 DM4310/DM4340 旧公共接口，覆盖 DM4310、DM4340 V1.1、DM6006 和 DM8009P。注册时显式指定量程和反馈回绕配置。 已通过 M33 和 H723 构建；主机合成帧验证量程、回绕、失联和发送行为，四款电机的实际反馈待板验。

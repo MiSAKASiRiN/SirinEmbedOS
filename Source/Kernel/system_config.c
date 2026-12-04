@@ -100,6 +100,15 @@ static bool SRNOS_SystemSerialRoleValid(const SRNOS_SystemConfig *config, SRNOS_
     return port == SRNOS_SERIAL_NONE || validate(SRNOS_SystemSerialConfig(config, port));
 }
 
+static bool usb_string_valid(const char text[64])
+{
+    for (unsigned i = 0; i < 64; ++i) {
+        if (!text[i]) return i != 0;
+        if ((unsigned char)text[i] < 32 || (unsigned char)text[i] > 126) return false;
+    }
+    return false;
+}
+
 SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
 {
     if (!c || c->serial_count > SRNOS_SYSTEM_MAX_SERIAL || c->thread_count > SRNOS_SYSTEM_MAX_THREADS ||
@@ -133,7 +142,12 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
         if (!SRNOS_CANControllerConfigValid((uint8_t)(i + 1u), &c->can[i]))
             return SRNOS_SYSTEM_INVALID;
     if (!SRNOS_EthernetConfigValid(&c->ethernet) || !SRNOS_NetworkConfigValid(&c->network) ||
-        (c->network.enabled && !c->ethernet.enabled)) return SRNOS_SYSTEM_INVALID;
+        (c->network.enabled && (c->network.usb_ecm ? (!c->usb_enabled || !c->usb_ecm_enabled) : !c->ethernet.enabled)) ||
+        (c->usb_ecm_enabled && (!SRNOS_NETWORK_EXTENDED_ENABLE || !c->usb_enabled || c->sirin_link_enabled ||
+          (c->logging_enabled && (c->log_backends & SRNOS_LOG_BACKEND_USB_CDC))))) return SRNOS_SYSTEM_INVALID;
+    if (c->usb_ecm_enabled && (!c->usb_ecm_identity.vendor_id || !c->usb_ecm_identity.product_id ||
+        !usb_string_valid(c->usb_ecm_identity.manufacturer) || !usb_string_valid(c->usb_ecm_identity.product)))
+        return SRNOS_SYSTEM_INVALID;
     double qnorm=0;
     for(unsigned i=0;i<4;i++) {
         if(!isfinite(c->ins.board_to_robot_wxyz[i])) return SRNOS_SYSTEM_INVALID;

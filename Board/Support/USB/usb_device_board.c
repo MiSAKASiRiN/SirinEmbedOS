@@ -25,6 +25,7 @@
 
 /* USER CODE BEGIN Includes */
 #include "usbd_composite.h"
+#include "SirinEmbedOS/Kernel/System.h"
 #if (STM32F1_DEVICE) /** for STM32F1 or similar */
 #include "usb.h"
 #else
@@ -308,6 +309,11 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     usb_set_rx_fifo_bytes(s_usb_pcd, 1024);
 
     usb_set_tx_fifo_bytes(s_usb_pcd, 0, 64); // EP0 IN
+    const SRNOS_SystemConfig *config=SRNOS_SystemGetConfig();
+    if (config && config->usb_ecm_enabled) {
+      usb_set_tx_fifo_bytes(s_usb_pcd,1,128);
+      usb_set_tx_fifo_bytes(s_usb_pcd,2,64);
+    } else {
 
 #if (USBD_USE_CDC_RNDIS == 1)
     usb_set_tx_fifo_bytes(s_usb_pcd, (CDC_RNDIS_IN_EP & 0x7F), 128);
@@ -349,6 +355,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
       usb_set_tx_fifo_bytes(s_usb_pcd, (CDC_CMD_EP[i] & 0x7F), 64);
     }
 #endif
+    }
   }
 #else
   /**FULL SPEED USB */
@@ -450,6 +457,11 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
     usb_set_rx_fifo_bytes(s_usb_pcd, 512); // ALL OUT EP Buffer
 
     usb_set_tx_fifo_bytes(s_usb_pcd, 0, 64); // EP0 IN
+    const SRNOS_SystemConfig *config=SRNOS_SystemGetConfig();
+    if (config && config->usb_ecm_enabled) {
+      usb_set_tx_fifo_bytes(s_usb_pcd,1,128);
+      usb_set_tx_fifo_bytes(s_usb_pcd,2,64);
+    } else {
 
 #if (USBD_USE_CDC_RNDIS == 1)
     usb_set_tx_fifo_bytes(s_usb_pcd, (CDC_RNDIS_IN_EP & 0x7F), 128);
@@ -492,6 +504,7 @@ USBD_StatusTypeDef USBD_LL_Init(USBD_HandleTypeDef *pdev)
       usb_set_tx_fifo_bytes(s_usb_pcd, (CDC_CMD_EP[i] & 0x7F), 64);
     }
 #endif
+    }
 #endif
   }
 #endif

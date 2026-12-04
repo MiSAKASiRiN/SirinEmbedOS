@@ -1,6 +1,6 @@
-# Network：静态 IPv4 / UDP / Ping
+# Network：IPv4 / UDP / Ping 与可选 ECM/TCP
 
-SDK 自维护单一 Network worker，通过已建立的 Ethernet API 使用 LAN8720。
+SDK 自维护单一 Network worker，默认通过 Ethernet API 使用 LAN8720；可选扩展使用 USB ECM。
 lwIP 2.2.1 固定版本与原始许可证位于 `ThirdParty/LwIP`，适配/配置在本目录。
 上游来源及 SHA-256 见该目录 README / SHA256SUMS；不修改上游源码。
 
@@ -18,8 +18,9 @@ config->network.udp_port_count = 1;
 config->network.address[3] = 77;
 ```
 
-地址、掩码、网关、最多四个 UDP 端口均在启动时验证、复制和冻结。不支持运行期
+地址、掩码、网关、最多四个 UDP 端口均在启动时验证、复制和冻结。默认配置不支持运行期
 重配、DHCP、DNS、TCP、IPv6、组播/广播 UDP、广播 Ping、IP 转发、分片或重组。
+下节扩展显式启用时增加 TCP 与内部 DHCP/mDNS；公共 UDP 仍限制为单播。
 只接受发往本机的 IPv4 UDP/ICMP，ARP 用于邻居发现。支持常规 `/1` 至 `/30`
 子网，拒绝网络/广播/回环/组播地址；可选网关必须是本子网内另一单播主机。
 ICMP Echo 由 worker 自动响应，不需要应用轮询；ICMP 错误处理使用 lwIP。
@@ -157,7 +158,7 @@ bool take_stop_event(void)
 不增加线程栈；锁存标记与队列的修改由短临界区共同保护。
 Network 与 lwIP 固定工作区占用静态 D1，具体字节数按最终 map 核对；RTOS worker 栈、lwIP 堆与静态报文槽分别核算，避免重复计算。
 
-启用网络时独占 Ethernet 原始帧收发；公共原始 Send/Receive 返回
+选择 LAN8720 时独占 Ethernet 原始帧收发；公共原始 Send/Receive 返回
 `SRNOS_ETHERNET_OWNED`，状态 API 仍可用。独立 raw Ethernet 模式保持可用。
 MAC/PHY/DMA 仍由 Ethernet worker 唯一持有。向二层交付时核对预期 link epoch，
 避免服务被抢占期间恢复链路后把旧报文重新标记为新 epoch。
@@ -174,3 +175,31 @@ ICMP 等栈自产报文可能使用 lwIP 默认的有限 ARP 等待；不承载�
 `SystemConfig.messages.udp_port` 可额外声明一个专用监听端口，不能与 network.udp_ports 重复。它接收 raw SirinLink V2 EVENT/CRC32 数据报，在 Network worker 内交给 [Message](../Message/README.md) 按服务/类型分发，绕过 raw UDP 的单槽/选择器，避免不同业务互相覆盖。四个 raw UDP 端口仍可同时使用；新增 PCB 使用现有 lwIP heap。该端口不能用 UDPReceive 取数据；MessageSend 的 origin.endpoint 为本地消息端口，peer 为对端地址/端口。应用回调不能从 Network 任务中阻塞或直接调用 lwIP，建议使用 Message 队列。
 
 Network 只保存一个在 Prepare 前绑定、随后冻结的私有系统 datagram 回调，不包含 Message 私有头或解析其协议。Message 的 UDP adapter 将借用的数据报转换为 origin 并执行消息解码；回调在 Network worker、SDK 锁外执行，返回前不保留 payload 指针。该固定绑定不增加公开注册 API、PCB 数量、队列或数据报副本，拒绝结果沿用 udp_rx_dropped 统计。
+
+## 可选 USB ECM / TCP 扩展
+
+父项目配置头设置 `SRNOS_NETWORK_EXTENDED_ENABLE=1`；默认 0，保留现有双 CDC 和
+8 KiB lwIP heap。启用后的 lwIP heap 为 32 KiB，必须重新核对父项目内存预算。
+启动时设置 `usb_enabled=true`、`usb_ecm_enabled=true`、`network.enabled=true`、
+`network.usb_ecm=true`；关闭 CDC SirinLink 与 USB CDC 日志。两种 USB personality 互斥，
+不能在运行期切换。ECM 不需要开启 LAN8720。
+
+`network.tcp_port` 为单一监听端口。两个连接槽的 RX/TX 分别为 4096 B，
+`TCPGetStatus(slot)` 提供连接 token、对端和读写容量，`TCPRead/Write` 非阻塞拷贝。
+Write 整段接纳或返回 0；Read 取走的字节由 worker 更新 TCP 窗口；Close 排空 SDK TX
+后发送 FIN，2 秒内仍无法排空则终止。连接 token 避免旧连接操作影响新连接。
+第三条连接在 TCP 层拒绝，应用负责在第二槽回复自己的 BUSY 协议。
+
+`network.dhcp_server` 仅允许 ECM，`dhcp_peer` 指定同子网内的唯一直连主机地址。
+支持 Discover/Request/Inform、固定 1 小时租期；不发 Router/DNS 选项，不实现共享网段
+地址池或 DHCP relay。网关必须为零。ECM 之外不开放 DHCP 广播入口。
+
+配置 `mdns_hostname`、`mdns_instance`、`mdns_service` 和最多 5 条 `mdns_txt` 可发布
+一项 TCP DNS-SD 服务。TXT 单条至多 63 字节，总编码长度至多 255 字节，hostname/instance 至多 63 字节。
+使用随 SDK 固定的 lwIP mDNS responder、IGMP；不提供通用 DNS resolver。
+
+所有 lwIP 调用仍位于既有优先级 15、6 KiB 栈、5 ms 周期的 Network worker。
+USB IRQ 使用静态 RX/TX 各 4 帧，最大 1514 B；不调用 lwIP 或分配器。SDK 接口的队列
+成功不等于送达。网络读取有界，TCP 窗口负责背压，不阻塞 CAN/UART 服务。
+
+诊断会话和父项目接入接口见 [SirinDiag](../SirinDiag/README.md)。

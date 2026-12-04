@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — ECM 与会话身份（2026-12-05）
+
+- Support 根据冻结的 ECM 配置布置端点 FIFO；新增 UID 读取和任务上下文非阻塞 RNG，种子错误通过跨调用 conditioning reset 恢复。默认构建仍在启动后关闭 RNG。
+- 固件交叉编译通过，本次未在板上验证枚举、FIFO 或 RNG。
+
 ## Unreleased
 
 - 2026-11-18：在 ST CMSIS 的 `ExitRun0Mode` 声明上将 Clang 排除在 GCC 的 `optimize("Os")` 属性分支之外。CubeMX 生成脚本对原声明补回同一判断。Minimal Debug 和 Release 完整构建中该警告均由 140 条降至 0 条，各自的可烧录镜像与修改前逐字节一致。C/C++ 的其他未知属性仍报警，ARM GCC 预处理保留原属性。已离线验证脚本处理 LF、CRLF、已修复及不同声明；未实际运行 CubeMX 或烧录。

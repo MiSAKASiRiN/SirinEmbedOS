@@ -2,10 +2,14 @@
 #define SRNOS_LWIPOPTS_H
 /* Pinned lwIP configuration ABI, private to the single Network worker. */
 #define LWIP_DONT_PROVIDE_BYTEORDER_FUNCTIONS 1
+#include <stdint.h>
+uint32_t SRNOS_NetworkRandom(void);
+#define LWIP_RAND() SRNOS_NetworkRandom()
 #define NO_SYS 1
 #define SYS_LIGHTWEIGHT_PROT 0
 #define MEM_ALIGNMENT 8
-#define MEM_SIZE 8192
+#include "SirinEmbedOS/Config.h"
+#define MEM_SIZE (SRNOS_NETWORK_EXTENDED_ENABLE ? 32768 : 8192)
 #define MEMP_MEM_MALLOC 1
 #define MEM_USE_POOLS 0
 #define LWIP_IPV4 1
@@ -17,14 +21,27 @@
 #define LWIP_UDP 1
 #define LWIP_UDPLITE 0
 #define LWIP_ICMP 1
-#define LWIP_TCP 0
+#define LWIP_TCP SRNOS_NETWORK_EXTENDED_ENABLE
+#define TCP_MSS 536
+#define TCP_WND 2144
+#define TCP_SND_BUF 2144
+#define TCP_SND_QUEUELEN 16
+#define LWIP_TCP_KEEPALIVE 1
+#define LWIP_MDNS_RESPONDER SRNOS_NETWORK_EXTENDED_ENABLE
+#define LWIP_MDNS_SEARCH 0
+#define MDNS_MAX_SERVICES 1
+#define LWIP_NUM_NETIF_CLIENT_DATA SRNOS_NETWORK_EXTENDED_ENABLE
+#define LWIP_NETIF_EXT_STATUS_CALLBACK SRNOS_NETWORK_EXTENDED_ENABLE
+#if SRNOS_NETWORK_EXTENDED_ENABLE
+#define LWIP_IP_ACCEPT_UDP_PORT(port) ((port)==PP_NTOHS(67))
+#endif
 #define LWIP_RAW 0
 #define LWIP_NETCONN 0
 #define LWIP_SOCKET 0
 #define LWIP_DHCP 0
 #define LWIP_AUTOIP 0
 #define LWIP_DNS 0
-#define LWIP_IGMP 0
+#define LWIP_IGMP SRNOS_NETWORK_EXTENDED_ENABLE
 #define IP_FORWARD 0
 #define IP_REASSEMBLY 0
 #define IP_FRAG 0

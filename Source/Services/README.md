@@ -8,6 +8,7 @@
 |---|---|---|
 | 文本日志 | [Logging](Logging/README.md) | 有界非阻塞入队，成功不是实际交付 |
 | USB 命令和遥测 | [SirinLink](SirinLink/README.md)、[USB](USB/README.md) | CDC0 文本、CDC1 二进制，声明在启动期冻结 |
+| SirinDiag 数值诊断 | [SirinDiag](SirinDiag/README.md) · [ECM 与 TCP](Network/README.md) | 父项目声明身份、描述符和采样来源 |
 | 可保存业务参数 | [Parameters](Parameters/README.md)、[协议](Parameters/SirinLink/README.md) | WRITE 只改 RAM，SAVE 显式持久化 |
 | 高频只读数值 | [Telemetry](Telemetry/README.md) | 最新值缓存，不提供无损历史队列 |
 | VT03/VT13 遥控与双向图传 | [读取摇杆与键鼠](RemoteControl/README.md#vt03vt13-接入) · [VideoLink](VideoLink/README.md) | 921600/8N1；基础遥控只需 RX，回传遥测时启用 TX 和 VideoLink |
