@@ -21,6 +21,13 @@ extern "C" {
 #define SRNOS_SYSTEM_MAX_SERIAL 5u
 #define SRNOS_SYSTEM_MAX_THREADS 8u
 
+/* Supply USB identity in ApplicationConfigure when selecting ECM. Strings
+ * are copied with the frozen configuration (1..63 printable ASCII bytes). */
+typedef struct {
+    uint16_t vendor_id, product_id, device_release_bcd;
+    char manufacturer[64], product[64];
+} SRNOS_USBECMIdentity;
+
 typedef struct {
     /* Indices 0..3 map to CAN1..4. Only startup configuration; frozen after
      * ApplicationConfigure/bind_channels. Default: Classic CAN at 1 Mbit/s. */
@@ -65,6 +72,8 @@ typedef struct {
      * Return false to stop startup; all descriptors must have static lifetime. */
     bool (*bind_channels)(void *user);
     void *bind_channels_user;
+    bool usb_ecm_enabled; /* Exclusive ECM USB personality; no CDC transports. */
+    SRNOS_USBECMIdentity usb_ecm_identity;
 } SRNOS_SystemConfig;
 
 typedef enum {
@@ -106,6 +115,12 @@ void SRNOS_SystemGetStatus(SRNOS_SystemStatus *status);
  * authentication secret; random collisions are possible but negligible.
  * Returns zero before kernel startup. Read-only, no allocation or hardware I/O. */
 uint64_t SRNOS_SystemBootId(void);
+/* Stable silicon identity, 12 bytes. Available after HAL initialization. */
+bool SRNOS_SystemUniqueId(uint8_t out[12]);
+/* Task-only nonblocking RNG word; false if health check fails/not ready.
+ * Extended builds only. Bounded seed-error conditioning recovery across calls;
+ * never polls in the critical section and never falls back to a PRNG. */
+bool SRNOS_SystemRandomWord(uint32_t *out);
 /* Optional weak hook, called once after HAL and before kernel initialization. */
 void SRNOS_ApplicationConfigure(SRNOS_SystemConfig *config);
 

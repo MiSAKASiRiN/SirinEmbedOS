@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — ECM/TCP（2026-12-05）
+
+- 增加可选 ECM backend、DHCP 单主机固定租期、mDNS 和两个 TCP stream 槽。应用仅使用无 lwIP 类型的公共接口。
+- 复用 worker 已有快照工作区完成链路队列清理，避免 1.5 KiB 临时变量扩张整个 lwIP 调用栈。
+- 默认关闭，扩展 lwIP heap 32 KiB；worker 仍为优先级 15/6 KiB/5 ms。父应用负责最终 D1/RTOS 预算。
+- 主机使用仓库内 lwIP 验证 DHCP Discover/Offer/Request/ACK、含项目 TXT 的 mDNS 公告、TCP 环形队列跨界收发和断链令牌失效。诊断父项目 Debug/Release 构建通过，实机直连待复测。
+
 ## Unreleased — NTP
 
 - 2026-10-21：新增启动冻结的单服务器 SNTPv4 客户端与 NetworkStatus.ntp；复用 Network worker 和 lwIP，独立临时端口，不占用应用 UDP 槽。Clock 提供启动时间/可选绝对时间。

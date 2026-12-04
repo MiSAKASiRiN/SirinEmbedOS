@@ -33,3 +33,18 @@ python3 -m serial.tools.list_ports -v
 ```
 
 主机回归检查启动失败、重试、重复启动和回调隔离；实际 USB 枚举、拔插和 PCD 时序需要板端验证。主机环境准备及串口工具见 [Tools/SirinLink](../../../Tools/SirinLink/README.md)，修改和历史结果见 [CHANGELOG](CHANGELOG.md)。
+
+## 可选独立 ECM personality
+
+编译期 `SRNOS_NETWORK_EXTENDED_ENABLE=1` 加启动配置 `usb_ecm_enabled=true`，
+选择 CDC ECM 1.2，使用控制接口 0、数据接口 1（alt 0/1），bulk IN/OUT 端点 1、
+中断通知端点 2。现有 H723 内置 PHY 按 Full Speed 运行；未宣称 High Speed 吞吐。
+USB 准备失败仍返回 false。描述符中的 host MAC 与设备侧 MAC 分离，均由 UID
+生成 locally administered unicast 地址；设备身份使用完整 UID。
+
+这是双 CDC 的替代 personality，不能同时开启 CDC 日志/SirinLink。原默认构建不启用
+ECM，也不保留 ECM/TCP 的大缓冲。ECM Class 使用静态 RX/TX 各 4 帧，组帧以短包/ZLP
+结束，不把 USB 包边界误作 Ethernet 帧边界；满/超限帧丢弃，TX 排队寿命 100 ms。
+USB IRQ 不分配内存、不调用网络栈，网络 worker 是帧消费者。
+
+父项目在启动配置的 `usb_ecm_identity` 中提供 VID、PID、BCD 设备版本、厂商与产品名。两个字符串各为 1 至 63 字节可打印 ASCII。配置冻结时校验必填身份字段，设备序列号沿用板级 UID。见 [Network](../Network/README.md)。

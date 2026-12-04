@@ -1,6 +1,15 @@
 set(_srnos_lwip "${SIRINEMBEDOS_ROOT}/ThirdParty/LwIP/src")
 list(APPEND SRNOS_SERVICES_SOURCES
   "${CMAKE_CURRENT_LIST_DIR}/network.c"
+  "${CMAKE_CURRENT_LIST_DIR}/network_tcp.c"
+  "${CMAKE_CURRENT_LIST_DIR}/network_local.c"
+  "${_srnos_lwip}/core/tcp.c"
+  "${_srnos_lwip}/core/tcp_in.c"
+  "${_srnos_lwip}/core/tcp_out.c"
+  "${_srnos_lwip}/core/ipv4/igmp.c"
+  "${_srnos_lwip}/apps/mdns/mdns.c"
+  "${_srnos_lwip}/apps/mdns/mdns_domain.c"
+  "${_srnos_lwip}/apps/mdns/mdns_out.c"
   "${CMAKE_CURRENT_LIST_DIR}/network_config.c"
   "${CMAKE_CURRENT_LIST_DIR}/network_ntp.c"
   "${_srnos_lwip}/core/init.c"

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 独立 ECM（2026-12-05）
+
+- 增加编译/启动期显式选择的 ECM class，默认双 CDC 保留；静态四帧 RX/TX、短包/ZLP、UID 派生 MAC、网络连接/速率通知。
+- USB 身份由父项目提供。在主机替身上验证两个产品的描述符、altsetting、收发组帧、ZLP 与断链。实机枚举待复测。
+
 ## Unreleased
 
 - 2026-09-28：自维护设备句柄、CDC 发送、接口表及描述符表改为 `SRNOS_USB*`，单文件描述符函数/数据、PCD 指针及三个辅助函数改为私有静态对象；保留 HAL/USBD_LL ABI。CDC 分发、发送所有权、启动失败/重试主机测试通过；USB 枚举和板端行为仍待验证。

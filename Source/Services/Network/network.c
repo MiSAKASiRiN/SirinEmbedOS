@@ -1,5 +1,8 @@
 #include "network_internal.h"
 #include "network_ntp.h"
+#include "SirinEmbedOS/Kernel/System.h"
+#include "network_local.h"
+#include "Services/USB/usb_ecm.h"
 #include "IO/Ethernet/ethernet_internal.h"
 #include "Kernel/thread_internal.h"
 #include "queue.h"
@@ -85,11 +88,13 @@ static int port_index(uint16_t port)
         if (configuration.udp_ports[i]==port) return (int)i;
     return -1;
 }
+static bool link_status(SRNOS_EthernetStatus *out)
+{ return configuration.usb_ecm ? SRNOS_USBECMStatus(out) : SRNOS_EthernetGetStatus(out); }
 static bool live_status(SRNOS_NetworkStatus *status)
 {
     SRNOS_EthernetStatus eth;
     return SRNOS_NetworkGetStatus(status) && status->ready && status->link_up &&
-        SRNOS_EthernetGetStatus(&eth) && eth.state==SRNOS_ETHERNET_LINK_UP &&
+        link_status(&eth) && eth.state==SRNOS_ETHERNET_LINK_UP &&
         eth.link_epoch==status->link_epoch;
 }
 SRNOS_NetworkResult SRNOS_UDPSend(uint16_t local_port, const uint8_t destination[4],
@@ -136,7 +141,7 @@ static err_t link_output(struct netif *netif, struct pbuf *p)
     (void)netif;
     if (p->tot_len>sizeof(tx_frame) || pbuf_copy_partial(p,tx_frame,p->tot_len,0)!=p->tot_len)
         return ERR_BUF;
-    if (SRNOS_EthernetNetworkSend(tx_frame,p->tot_len,current.link_epoch)!=SRNOS_ETHERNET_OK) {
+    if ((configuration.usb_ecm ? SRNOS_USBECMSend(tx_frame,p->tot_len,current.link_epoch) : SRNOS_EthernetNetworkSend(tx_frame,p->tot_len,current.link_epoch))!=SRNOS_ETHERNET_OK) {
         ++current.tx_errors;
         return ERR_IF;
     }
@@ -148,7 +153,7 @@ static err_t interface_init(struct netif *netif)
     netif->name[0]='e'; netif->name[1]='0';
     netif->mtu=1500;
     netif->hwaddr_len=6;
-    netif->flags=NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET;
+    netif->flags=NETIF_FLAG_BROADCAST | NETIF_FLAG_ETHARP | NETIF_FLAG_ETHERNET | (configuration.usb_ecm ? NETIF_FLAG_IGMP : 0);
     netif->output=etharp_output;
     netif->linkoutput=link_output;
     return ERR_OK;
@@ -160,7 +165,8 @@ static void udp_received(void *argument, struct udp_pcb *pcb, struct pbuf *p,
     unsigned index=(unsigned)(uintptr_t)argument;
     rx_item_t item={.epoch=current.link_epoch};
     memcpy(item.datagram.source_address,&ip_2_ip4(address)->addr,4);
-    if (p->tot_len>SRNOS_UDP_PAYLOAD_MAX || !port ||
+    if (memcmp(&ip_2_ip4(ip_current_dest_addr())->addr, configuration.address, 4) ||
+        p->tot_len>SRNOS_UDP_PAYLOAD_MAX || !port ||
         !SRNOS_NetworkDestinationValid(&configuration,item.datagram.source_address)) {
         ++current.udp_rx_dropped;
     } else {
@@ -217,31 +223,34 @@ static bool initialize(const SRNOS_EthernetStatus *eth)
         if(!ports[SRNOS_UDP_PORT_LIMIT]||udp_bind(ports[SRNOS_UDP_PORT_LIMIT],IP_ADDR_ANY,listener.port)!=ERR_OK)return false;
         udp_recv(ports[SRNOS_UDP_PORT_LIMIT],udp_received,(void *)(uintptr_t)SRNOS_UDP_PORT_LIMIT);
     }
-    return SRNOS_NTPInitialize(&configuration.ntp,&interface);
+    return SRNOS_NTPInitialize(&configuration.ntp,&interface) && SRNOS_NetworkTCPInitialize(configuration.tcp_port) && SRNOS_NetworkLocalInitialize(&configuration,&interface);
 }
 static void flush(void)
 {
     if (pending) { ++current.udp_tx_dropped; pending=false; }
     for (unsigned i=0;i<SRNOS_UDP_TX_DEPTH;++i)
         if (xQueueReceive(tx_queue,&tx_item,0)==pdPASS) ++current.udp_tx_dropped;
-    rx_item_t item;
+    /* The same worker owns flush and selector snapshots. Reuse its scratch
+     * slot: an inline 1.5 KiB local here inflated step's entire lwIP call stack. */
     for (unsigned i=0;i<configuration.udp_port_count;++i) {
         taskENTER_CRITICAL();
-        if (!rx_latched[i] && xQueueReceive(rx_queue[i],&item,0)==pdPASS) ++current.udp_rx_dropped;
+        if (!rx_latched[i] && xQueueReceive(rx_queue[i],&rx_previous,0)==pdPASS) ++current.udp_rx_dropped;
         taskEXIT_CRITICAL();
     }
 }
 static void receive_frames(void)
 {
     for (unsigned i=0;i<4;++i) {
-        if (SRNOS_EthernetNetworkReceive(&rx_frame)!=SRNOS_ETHERNET_OK) break;
+        if ((configuration.usb_ecm ? SRNOS_USBECMReceive(&rx_frame) : SRNOS_EthernetNetworkReceive(&rx_frame))!=SRNOS_ETHERNET_OK) break;
         ++current.rx_frames;
         uint8_t *f=rx_frame.data;
         unsigned type=(unsigned)f[12]<<8 | f[13];
-        /* Only ARP and unicast IPv4 UDP/ICMP. lwIP validates lengths, headers
+        /* ARP and selected IPv4 protocols. ECM also admits DHCP and mDNS
+         * destinations. Application UDP is unicast. lwIP validates lengths, headers
          * and software checksums; disabled protocols do not emit responses. */
-        if (type!=0x0806 && (type!=0x0800 || rx_frame.length<34 ||
-            memcmp(f+30,configuration.address,4) || (f[23]!=1 && f[23]!=17))) {
+        if (rx_frame.length<14 || (type!=0x0806 && (type!=0x0800 || rx_frame.length<34 ||
+            (!configuration.usb_ecm && memcmp(f+30,configuration.address,4)) ||
+            (f[23]!=1 && !(configuration.tcp_port && f[23]==6) && f[23]!=17 && !(configuration.usb_ecm && f[23]==2))))) {
             ++current.rx_dropped; continue;
         }
         struct pbuf *p=pbuf_alloc(PBUF_RAW,rx_frame.length,PBUF_RAM);
@@ -285,7 +294,7 @@ static void step(void *context)
 {
     (void)context;
     SRNOS_EthernetStatus eth;
-    if (!SRNOS_EthernetGetStatus(&eth)) return;
+    if (!link_status(&eth)) return;
     bool up=eth.state==SRNOS_ETHERNET_LINK_UP;
     if (!initialized) {
         if (!up) return;
@@ -300,12 +309,13 @@ static void step(void *context)
         netif_set_link_down(&interface);
         etharp_cleanup_netif(&interface);
         flush();
+        SRNOS_NetworkTCPReset();
         current.link_epoch=eth.link_epoch;
         current.link_up=up;
         if (up) { netif_set_link_up(&interface); netif_set_up(&interface); }
     }
     SRNOS_NTPStep(up,current.link_epoch);
-    if (up) { receive_frames(); send_datagram(); }
+    if (up) { receive_frames(); SRNOS_NetworkTCPStep(); send_datagram(); }
     sys_check_timeouts();
     publish();
 }
@@ -325,10 +335,11 @@ bool SRNOS_NetworkPrepare(const SRNOS_NetworkConfig *config)
 {
     if (prepared || !SRNOS_NetworkConfigValid(config)) return false;
     if(listener.port) {
-        if(!config->enabled)return false;
+        if (!config->enabled || (config->dhcp_server && listener.port == 67) ||
+            (config->mdns_hostname[0] && listener.port == 5353)) return false;
         for(unsigned i=0;i<config->udp_port_count;i++)if(config->udp_ports[i]==listener.port)return false;
     }
-    if (config->enabled && !SRNOS_EthernetClaimNetwork()) return false;
+    if (config->enabled && !config->usb_ecm && !SRNOS_EthernetClaimNetwork()) return false;
     configuration=*config;
     current.enabled=config->enabled;
     memcpy(current.address,config->address,4);
@@ -352,4 +363,20 @@ bool SRNOS_NetworkStart(void)
     const osThreadAttr_t attributes={.name="SRNOS_Network",.stack_size=SRNOS_NETWORK_STACK_BYTES,.priority=15};
     worker=(TaskHandle_t)SRNOS_KernelThreadNew(entry,NULL,&attributes);
     return worker!=NULL;
+}
+
+/* Jitter only; session tokens use hardware RNG directly, never this fallback. */
+uint32_t SRNOS_NetworkRandom(void)
+{
+    static uint32_t state;
+    uint32_t word;
+    if (SRNOS_SystemRandomWord(&word)) {
+        state = word;
+    } else {
+        if (!state) state = (uint32_t)SRNOS_SystemBootId() | 1u;
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+    }
+    return state;
 }
