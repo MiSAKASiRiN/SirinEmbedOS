@@ -18,6 +18,10 @@ typedef struct {
   * 0302 is copied to Message (VT02 transport, 0x22/1, endpoint=vt02_port).
   * Optional Serial tx_enabled permits explicit SRNOS_VT02Send/Flush; no auto TX. */
  SRNOS_SerialPortId vt02_port;
+ /* MASTER: request this Router physical UART for VT03/VT13, instead of
+  * vt03_port. Uses the same "vt03" Input and VideoLink/Message APIs.
+  * Requires video_link_enabled and a duplex peer port. UART7/RS485 is excluded. */
+ SRNOS_SerialPortId vt03_router_port;
 } SRNOS_RemoteControlConfig;
 /* Independent named sources, no arbitration. One protocol worker shared with
  * the generic message UART. All-zero W.Bus calibration leaves values raw. */

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2026-12-05 FDCAN Router 主控客户端
+
+- 合入 v5 主控通信、远程电机注册与反馈、设备级复位、INS 接收及 VT03/VT13 双向通信。默认关闭客户端，独立父工程负责 Router 固件。[主控接入](Docs/FDCANRouter.md)
+- Minimal Debug/Release、启用客户端的主控及原有 ECM/SirinDiag 父工程完成编译。主机使用原 Router 协议与新主控验证映射握手、达妙反馈、姿态分片、VT 分包、设备隔离和断线重连。本次未上板，既有设备的 0x0310 回传兼容性仍待实机确认。
+
 ## Unreleased — 可选 ECM/TCP 网络扩展（2026-12-05）
 
 - 新增显式编译开关、独立 USB ECM、固定直连 DHCP、mDNS、双槽有界 TCP 公共 API；不开放旧 CDC 命令服务。

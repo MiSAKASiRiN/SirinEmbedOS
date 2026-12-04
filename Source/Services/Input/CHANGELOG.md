@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05
+
+- 支持按传输来源撤销远程输入，保留其他来源及去重状态。
+
 ## Unreleased — VT02/VT12 SirinRMT
 
 - 显式注册 `SRNOS_MESSAGE_VT02`/串口 endpoint 时，沿用四实例上限和既有会话/序号检查，将 CRC 有效的 `0302` 30 B 原始载荷解码为独立 Input。串口流重置清除该来源的控制有效性，保留去重状态；默认 VT02 键鼠/原始 Message 合同不变。

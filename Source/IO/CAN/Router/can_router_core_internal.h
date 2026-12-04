@@ -25,6 +25,44 @@ typedef struct {
 } SRNOS_CANRouterBackendOps;
 
 bool SRNOS_CANRouterCoreConfigurationCompatible(SRNOS_CANChannel ch, const SRNOS_CANControllerConfig *config);
+bool SRNOS_CANRouterCoreHasRegistrations(SRNOS_CANChannel ch);
+/* Startup-only: callbacks see stack copies, and must not retain the pointer. */
+typedef bool (*SRNOS_CANRouterDescriptorVisitor)(SRNOS_CANChannel channel,
+                                               uint8_t adapter_index,
+                                               const SRNOS_CANRouteDescriptor *descriptor,
+                                               void *user);
+bool SRNOS_CANRouterCoreVisitRemoteDescriptors(SRNOS_CANRouterDescriptorVisitor visitor, void *user);
+typedef bool (*SRNOS_CANRouterStopVisitor)(SRNOS_CANChannel channel,
+                                         uint8_t adapter_index,
+                                         const SRNOS_CANFrame *frame,
+                                         void *user);
+/* Startup-only, same adapter indexes as the route visitor. Every transmitting
+ * adapter must provide one static Classic stop frame; no pending state is read. */
+bool SRNOS_CANRouterCoreVisitRemoteStops(SRNOS_CANRouterStopVisitor visitor, void *user);
+/* Fault/session transition: withdraw READY before clearing the queued work. */
+void SRNOS_CANRouterCoreClearQueued(SRNOS_CANChannel ch);
+/* After closing an entity's admission gate: remove only queued raw frames
+ * matching one frozen TX descriptor, or permanently zero its shared group
+ * slot in queued frames/shadows/accumulators. Peers keep their queue order,
+ * expiry and slots. Native and remote channels are supported; no adapter
+ * callback or hardware cancellation is performed. The caller owns the
+ * transition and must drain/cancel already submitted hardware separately. */
+void SRNOS_CANRouterCoreClearForwardedRoute(SRNOS_CANChannel ch,
+                                           const SRNOS_CANRouteDescriptor *route);
+/* Remote only, owning link worker after withdrawing READY: clear queue/group
+ * shadows and cached adapter outputs, invalidate feedback. A READY channel or
+ * a local channel is left untouched. No backend transmission is performed. */
+void SRNOS_CANRouterCoreResetRemote(SRNOS_CANChannel ch);
+/* Owning link worker after closing this adapter/entity's admission gate.
+ * Clears only this remote adapter's cached output/feedback and queued TX
+ * descriptors. Shared group frames/shadows retain all other adapters' slots.
+ * Does not reset the channel, transmit STOP, or clear Link/hardware queues;
+ * those belong to the caller's entity transition. Registration is frozen. */
+void SRNOS_CANRouterCoreResetRemoteAdapter(SRNOS_CANChannel ch, uint8_t adapter_index);
+/* Before dispatching a remote sample after a source sequence gap. Match the
+ * immutable RX descriptor, including payload predicate, and invalidate only
+ * matching adapters' feedback baseline; do not clear commands or queues. */
+void SRNOS_CANRouterCoreNoteRxGap(SRNOS_CANChannel ch, const SRNOS_CANFrame *frame);
 void SRNOS_CANRouterCoreNoteRxRejected(SRNOS_CANChannel ch);
 void SRNOS_CAN_FreezeConfiguration(void);
 bool SRNOS_CAN_ConfigurationFrozen(void);
@@ -36,6 +74,10 @@ void SRNOS_CANRouterCoreOnRxFrame(SRNOS_CANChannel ch, const SRNOS_CANFrame *fra
 uint32_t SRNOS_CANRouterCoreNextTxWait(SRNOS_CANChannel ch, uint32_t now_ms);
 bool SRNOS_CANRouterCoreStepTx(SRNOS_CANChannel ch, uint32_t now_ms);
 void SRNOS_CANRouterCoreDrainTx(SRNOS_CANChannel ch, uint32_t now_ms);
+/* Owning TX worker, including while not READY: invoke only adapter tick
+ * callbacks to age feedback state. Never polls, transmits or dispatches RX. */
+void SRNOS_CANRouterCoreTickAdapters(SRNOS_CANChannel ch, uint32_t now_ms);
+
 void SRNOS_CANRouterCoreNoteRxWake(SRNOS_CANChannel ch, bool by_isr);
 void SRNOS_CANRouterCoreNoteTxComplete(SRNOS_CANChannel ch);
 

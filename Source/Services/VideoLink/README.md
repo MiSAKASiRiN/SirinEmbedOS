@@ -1,5 +1,7 @@
 # 图传自定义数据与遥测
 
+使用远程 VT 端口时，VideoLink 经 FDCAN 发送完整 0x0310 帧。发送成功表示复制入本地队列，接收消息保留源样本年龄。 [主控接入](../../../Docs/FDCANRouter.md)
+
 公共接口为 `SirinEmbedOS/Services/VideoLink.h`。服务复用 [Telemetry](../Telemetry/README.md) 的注册表和最新值缓存，以 A5 `0x0310` 发送固定 300 字节，以 `0x0311` 接收固定 30 字节。VT03 与 A5 共用一个 Serial RX 所有者；不创建新任务，不操作电机，不把自定义数据映射为遥控输入。
 
 ## 启用与注册

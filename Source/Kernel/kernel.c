@@ -18,6 +18,7 @@
 #include "IO/CAN/Native/fdcan_internal.h"
 #include "IO/CAN/can_startup.h"
 #include "IO/CAN/can_controller_internal.h"
+#include "IO/CAN/Link/link_internal.h"
 #include "IO/RS485/rs485_internal.h"
 #include "../Services/INS/ins_internal.h"
 #include "../Services/INS/imu_calibration_internal.h"
@@ -188,6 +189,8 @@ void SRNOS_KernelStart(void)
     configASSERT(SRNOS_TelemetryFreeze());
     configASSERT(SRNOS_ParametersFreeze() == SRNOS_PARAMETERS_STATUS_OK);
     configASSERT(SRNOS_CANControllerPrepare(draft.can));
+    configASSERT(SRNOS_INSLinkPrepare(&draft.ins));
+    configASSERT(SRNOS_CANLinkPrepare());
     SRNOS_CAN_FreezeConfiguration();
     configASSERT(SRNOS_SystemFreeze(&draft) == SRNOS_SYSTEM_OK);
     status.phase = SRNOS_SYSTEM_CONFIG_FROZEN;

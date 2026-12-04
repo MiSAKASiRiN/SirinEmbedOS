@@ -1,5 +1,6 @@
 #include "thread_internal.h"
 #include "remote_internal.h"
+#include "vt03_link_internal.h"
 #include "SirinEmbedOS/Services/RemoteControl/Startup.h"
 #include "SirinEmbedOS/Services/RemoteControl/DR16/DR16.h"
 #include "SirinEmbedOS/Services/RemoteControl/VT03/VT03.h"
@@ -18,7 +19,7 @@ static SRNOS_VT02 vt02;
 static SRNOS_WBus wbus;
 static SRNOS_InputSource dr16_source,vt03_source,wbus_source,vt02_source;
 static SRNOS_SerialPortId vt02_port;
-static bool configured,started;
+static bool configured,started,SRNOS_RemoteVTBridgeEnabled;
 
 SRNOS_SerialStatus SRNOS_VT02Send(uint16_t command,const uint8_t *payload,
     size_t length,uint8_t sequence,uint32_t timeout_ms)
@@ -53,16 +54,20 @@ static void dr16_frame(const SRNOS_DR16Dec *d,void *unused)
     f.relative[0]=d->mx;f.relative[1]=d->my;f.relative[2]=d->mz;
     (void)SRNOS_InputPublish(dr16_source,&f,SRNOS_TimeMs());
 }
-static void vt03_frame(const SRNOS_VT03Dec *d,void *unused)
+static void SRNOS_RemoteControlPublishVT03(const SRNOS_VT03Dec *d,uint32_t received_ms)
 {
-    (void)unused;SRNOS_InputFrame f={.channel_mask=0x3f,.update_buttons=true,
+    SRNOS_InputFrame f={.channel_mask=0x3f,.update_buttons=true,
         .buttons_valid=0x7fffff,.relative_mask=7,.buttons=d->keys};
     for(unsigned i=0;i<4;i++)f.raw[i]=(int16_t)d->ch[i];
     f.raw[4]=(int16_t)d->wheel;f.raw[5]=d->gear;
     f.buttons|=(uint64_t)!!d->ml<<16|(uint64_t)!!d->mr<<17|(uint64_t)!!d->mm<<18|
         (uint64_t)!!d->pause<<19|(uint64_t)!!d->fn1<<20|(uint64_t)!!d->fn2<<21|(uint64_t)!!d->trigger<<22;
     f.relative[0]=d->mx;f.relative[1]=d->my;f.relative[2]=d->mz;
-    (void)SRNOS_InputPublish(vt03_source,&f,SRNOS_TimeMs());
+    (void)SRNOS_InputPublish(vt03_source,&f,received_ms);
+}
+static void vt03_frame(const SRNOS_VT03Dec *d,void *unused)
+{
+    (void)unused;SRNOS_RemoteControlPublishVT03(d,SRNOS_TimeMs());
 }
 static void vt02_frame(const SRNOS_VT02Dec *d,void *unused)
 {
@@ -107,7 +112,8 @@ static bool register_physical(const char *name,unsigned channels,unsigned axes,u
 int SRNOS_RemoteControlConfigure(const SRNOS_RemoteControlConfig *cfg)
 {
     if(configured||!cfg||!cfg->offline_ms||cfg->offline_ms>60000)return -1;
-    if(cfg->video_link_enabled&&!cfg->vt03_port)return -1;
+    if(!SRNOS_VT03LinkConfigValid(cfg) || (cfg->video_link_enabled&&!cfg->vt03_port&&
+       !cfg->vt03_router_port))return -1;
     if(cfg->dr16_port) {
         SRNOS_DR16Config c={.channel=SRNOS_SerialGetChannel(cfg->dr16_port),.frame_callback=dr16_frame};
         if(!register_physical("dr16",7,4,0x3ffff,cfg->offline_ms,&dr16_source)||!SRNOS_DR16Init(&dr16,&c))return -1;
@@ -117,6 +123,10 @@ int SRNOS_RemoteControlConfigure(const SRNOS_RemoteControlConfig *cfg)
         if(cfg->video_link_enabled){if(!SRNOS_VideoLinkPrepare(c.channel))return -1;c.a5_callback=SRNOS_VideoLinkOnFrame;}
         if(!register_physical("vt03",6,5,0x7fffff,cfg->offline_ms,&vt03_source)||!SRNOS_VT03Init(&vt03,&c))return -1;
     }
+    if(cfg->vt03_router_port &&
+       !register_physical("vt03",6,5,0x7fffff,cfg->offline_ms,&vt03_source))return -1;
+    if(!SRNOS_VT03LinkPrepare(cfg,vt03_source,SRNOS_RemoteControlPublishVT03))return -1;
+    SRNOS_RemoteVTBridgeEnabled=cfg->vt03_router_port!=SRNOS_SERIAL_NONE;
     if(cfg->wbus_port) {
         SRNOS_InputDescriptor d={.name="wbus",.timeout_ms=cfg->offline_ms,.channel_count=16,.buttons=UINT64_C(3)<<32};
         memcpy(d.channels,cfg->wbus_channels,sizeof(d.channels));
@@ -141,6 +151,7 @@ int SRNOS_RemoteControlConfigure(const SRNOS_RemoteControlConfig *cfg)
 static void remote_step(void *arg)
 {
     (void)arg;uint32_t now=SRNOS_TimeMs();
+    SRNOS_VT03LinkStep();
     if(dr16.channel) {
         uint32_t resets=dr16.diag.stream_resets;
         (void)SRNOS_DR16PollDec(&dr16,NULL,now);
@@ -181,7 +192,8 @@ int SRNOS_RemoteControlStart(void)
 {
     if(started||!configured||osKernelGetState()!=osKernelReady)return -1;started=true;
     SRNOS_VideoLinkFreeze();
-    if(!dr16.channel&&!vt03.channel&&!wbus.channel&&!vt02.channel&&!SRNOS_MessageHasUART())return 0;
+    if(!dr16.channel&&!vt03.channel&&!wbus.channel&&!vt02.channel&&!SRNOS_MessageHasUART()&&
+       !SRNOS_RemoteVTBridgeEnabled)return 0;
     const osThreadAttr_t attr={.name="SRNOS_InputIO",.stack_size=SRNOS_REMOTE_WORKER_STACK_BYTES,.priority=osPriorityHigh7};
     return SRNOS_KernelThreadNew(remote_worker,NULL,&attr)?0:-1;
 }

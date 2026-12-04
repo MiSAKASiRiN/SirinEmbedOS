@@ -1,5 +1,7 @@
 # INS 服务
 
+通过 SRNOS_INSConfigureRemote 声明对端姿态输入，SRNOS_INSGetAttitudeFrom 按来源返回融合姿态。使用前检查有效位，SRNOS_INSGetRemoteStatus 提供会话、序号、时间换算与年龄。 [主控接入](../../../Docs/FDCANRouter.md)
+
 SirinEmbedOS 固定板载惯性服务：统一坐标，使用 BMI088 与 LSM6DS3 的六轴数据驱动一个 Mahony 姿态状态，并管理唯一的 IMU 加热通路。LIS2MDL 与 SPA06 只提供测量，不参与融合。默认启用，应用无需自行创建 INS 线程。
 
 完整参数、时序与失效合同见 [Docs/INS.md](../../../Docs/INS.md)，本模块历史见 [CHANGELOG](CHANGELOG.md)。

@@ -6,6 +6,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "SirinEmbedOS/IO/CAN/Channel.h"
+#include "SirinEmbedOS/IO/CAN/Router/Descriptor.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -24,14 +26,13 @@ extern "C" {
 #endif
 
 #ifndef SRNOS_CAN_ROUTER_CHANNEL_COUNT
+/* Physical channel count only; remote handles are not array indexes. */
 #define SRNOS_CAN_ROUTER_CHANNEL_COUNT (SRNOS_CAN_ROUTER_NATIVE_CHANNEL_COUNT + SRNOS_CAN_ROUTER_EXFDCAN_CHANNEL_COUNT)
 #endif
 
 #ifndef SRNOS_CAN_ROUTER_MAX_DATA_BYTES
 #define SRNOS_CAN_ROUTER_MAX_DATA_BYTES 8u
 #endif
-
-typedef uint8_t SRNOS_CANChannel;
 
 #define SRNOS_CAN_CH_NTFDCAN1 ((SRNOS_CANChannel)1u)
 #define SRNOS_CAN_CH_NTFDCAN2 ((SRNOS_CANChannel)2u)
@@ -114,6 +115,25 @@ typedef struct {
     size_t (*poll_tx)(void *obj, SRNOS_CANTxKind kind, SRNOS_CANTxItem *out, size_t max, uint32_t now_ms);
     void (*commit_tx)(void *obj, SRNOS_CANTxKind kind, const SRNOS_CANTxItem *item, SRNOS_CANTxResult result);
     void (*tick)(void *obj, uint32_t now_ms);
+    /* Startup enumeration: index 0..N-1, then false. Copies one descriptor;
+     * it must not consume a command or depend on the current control target.
+     * NULL preserves local-only adapters; remote mapping requires metadata. */
+    bool (*describe)(void *obj, size_t index, SRNOS_CANRouteDescriptor *out);
+    /* Remote session boundary, with its business gate already closed. Bounded
+     * task-context callback: clear cached commands/events and invalidate the
+     * feedback baseline. Called again immediately before a new READY so that
+     * commands written while disconnected cannot be replayed. No I/O. Local
+     * operation never invokes this hook. Required for remote registration. */
+    void (*transport_reset)(void *obj);
+    /* A missing remote feedback sample: invalidate continuity/online baseline
+     * only. Preserve commands and pending events; the next matching feedback
+     * starts a new baseline. No I/O. Required for remote registration. */
+    void (*on_rx_gap)(void *obj);
+    /* Pure immutable stop action for the Router's frozen fail-safe manifest.
+     * Copy one complete Classic frame without polling or consuming events.
+     * A remote adapter with any TX descriptor must provide a valid stop;
+     * false/NULL means unsupported. An RX-only adapter may omit it. */
+    bool (*describe_stop)(void *obj, SRNOS_CANFrame *out);
 } SRNOS_CANAdapterOps;
 
 /* Bounded, nonblocking callback: P0 RX worker on CAN1/2/3; the unified P1
@@ -179,6 +199,16 @@ bool SRNOS_CANRouterGetStats(SRNOS_CANChannel ch, SRNOS_CANRouterStats *out);
  * and adapter objects must remain alive for the entire firmware lifetime. */
 #define SRNOS_CAN_FROZEN (-8)
 #define SRNOS_CAN_MODE_MISMATCH (-9)
+#define SRNOS_CAN_RESERVED (-10)
+#define SRNOS_CAN_UNAVAILABLE (-11)
+#define SRNOS_CAN_NOT_READY (-12)
+/* Remote handles preserve Router physical numbering. Declare Link.h first;
+ * only MASTER may register remote adapters. Each remote adapter must provide
+ * describe metadata; raw subscriptions cannot form a manifest and are rejected
+ * by startup preparation. The peer validates Classic 1M routes at COMMIT.
+ * Remote one-shots return NOT_READY before READY or after a latched fault;
+ * registration alone does not imply an operational transport. RESERVED means
+ * the selected link controller; UNAVAILABLE means remote mapping disabled. */
 /* All APIs in this header carry Classic CAN frames only. Raw subscriptions
  * may use any supported Classic nominal rate; adapters require Classic 1M.
  * Final startup validation rejects registration/mode conflicts regardless of

@@ -87,11 +87,27 @@ static void recovery_failed(uint8_t bus,uint32_t now)
     ++SRNOS_FDCANDiagnostics[bus-1u].recovery_errors;
     if(r->attempts>=3u) {
         ++SRNOS_FDCANDiagnostics[bus-1u].recovery_faults;
+        r->deadline_ms=now+250u;
         recovery_state(bus,SRNOS_FDCAN_RECOVERY_FAULT);
     } else {
         r->deadline_ms=now+100u;
         recovery_state(bus,SRNOS_FDCAN_RECOVERY_BACKOFF);
     }
+}
+bool SRNOS_FDCANRetryRecovery(uint8_t bus,uint32_t now)
+{
+    /* Link runtime may re-arm its reserved controller.
+     * The caller owns that scope; ordinary CAN workers never invoke this API.
+     * Never retry failed startup configuration or alter its timing. */
+    if(bus<1u || bus>SRNOS_FDCAN_BUS_COUNT ||
+       !__atomic_load_n(&s_config_applied[bus-1u],__ATOMIC_ACQUIRE)) return false;
+    recovery_t *r=&s_recovery[bus-1u];
+    if(__atomic_load_n(&r->state,__ATOMIC_ACQUIRE)!=SRNOS_FDCAN_RECOVERY_FAULT ||
+       !reached(now,r->deadline_ms)) return false;
+    r->attempts=0u;
+    r->deadline_ms=now;
+    recovery_state(bus,SRNOS_FDCAN_RECOVERY_BACKOFF);
+    return true;
 }
 uint32_t SRNOS_FDCANNextServiceWait(uint8_t bus,uint32_t now)
 {
@@ -262,6 +278,17 @@ void SRNOS_FDCANStop(uint8_t bus) {
     FDCAN_HandleTypeDef* h = _handle(bus);
     if (!h) return;
     (void)HAL_FDCAN_Stop(h);
+}
+
+void SRNOS_FDCANAbortPending(uint8_t bus) {
+    FDCAN_HandleTypeDef *h = _handle(bus);
+    if (h && h->Instance->TXBRP) (void)HAL_FDCAN_AbortTxRequest(h, h->Instance->TXBRP);
+}
+
+bool SRNOS_FDCANHasPending(uint8_t bus) {
+    if (bus < 1u || bus > SRNOS_FDCAN_BUS_COUNT) return false;
+    FDCAN_HandleTypeDef *h = _handle(bus);
+    return h && h->Instance && h->Instance->TXBRP != 0u;
 }
 
 /* ==== Public: TX (non-blocking) ==== */

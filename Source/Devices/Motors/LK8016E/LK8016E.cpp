@@ -8,6 +8,48 @@
 
 namespace SRNOS::Devices {
 
+struct Detail::LK8016ECanAdapter {
+  static void reset(void* obj) {
+    if (!obj) return;
+    auto& motor = *static_cast<LK8016E*>(obj);
+    const StateGuard guard;
+    motor.ctrl_mode_.store(static_cast<uint8_t>(LK8016EMode::Torque), std::memory_order_relaxed);
+    motor.cmd_iq_raw_.store(0, std::memory_order_relaxed);
+    motor.cmd_speed_raw_.store(0, std::memory_order_relaxed);
+    motor.pos_multi_raw_.store(0, std::memory_order_relaxed);
+    motor.pos_multi_maxspd_.store(0, std::memory_order_relaxed);
+    motor.pos_single_dir_.store(0, std::memory_order_relaxed);
+    motor.pos_single_raw_.store(0, std::memory_order_relaxed);
+    motor.pos_single_maxspd_.store(0, std::memory_order_relaxed);
+    motor.pos_inc_raw_.store(0, std::memory_order_relaxed);
+    motor.pos_inc_maxspd_.store(0, std::memory_order_relaxed);
+    motor.pending_cmd_.store(0, std::memory_order_relaxed);
+    motor.state_ = {};
+    motor.state_.motor_id = motor.motor_id_;
+  }
+  static void gap(void* obj) {
+    if (!obj) return;
+    auto& motor = *static_cast<LK8016E*>(obj);
+    const StateGuard guard;
+    motor.state_.online = false;
+    /* This driver receives absolute multi-turn position in 0x92 replies;
+     * it does not synthesize a software unwrap from single-turn encoders. */
+    motor.state_.multi_turn_valid = false;
+    motor.state_.last_encoder_rx_ms = 0u;
+    motor.state_.last_multi_turn_rx_ms = 0u;
+  }
+  static bool stop(void* obj, SRNOS_CANFrame* out) {
+    if (!obj || !out) return false;
+    const auto& motor = *static_cast<const LK8016E*>(obj);
+    SRNOS_CANFrame frame{};
+    frame.id = motor.rxId();
+    frame.dlc = 8u;
+    frame.data[0] = 0x80u; // Same drive-disable action as request_disable().
+    *out = frame;
+    return true;
+  }
+};
+
 namespace {
   static inline int16_t rd_le_i16(const uint8_t* p) {
     return static_cast<int16_t>(static_cast<uint16_t>(p[0]) |
@@ -557,6 +599,20 @@ void lk8016e_tick(void* obj, uint32_t now_ms) {
   static_cast<LK8016E*>(obj)->tick(now_ms);
 }
 
+bool lk8016e_describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
+  if (!obj || !out || index > 2u) return false;
+  const auto* motor = static_cast<const LK8016E*>(obj);
+  SRNOS_CANRouteDescriptor route{};
+  route.id = motor->rxId();
+  route.length = 8u;
+  route.group_slot = SRNOS_CAN_ROUTE_RAW_SLOT;
+  route.direction = index == 0u ? SRNOS_CAN_ROUTE_RX : SRNOS_CAN_ROUTE_TX;
+  route.period_ms = index == 0u ? 1u : 0u;
+  route.delivery = index == 2u ? SRNOS_CAN_ROUTE_EVENT : SRNOS_CAN_ROUTE_PERIODIC;
+  *out = route;
+  return true;
+}
+
 const SRNOS_CANAdapterOps s_lk8016e_can_ops = {
     lk8016e_rx_filter_count,
     lk8016e_rx_filter_at,
@@ -564,6 +620,10 @@ const SRNOS_CANAdapterOps s_lk8016e_can_ops = {
     lk8016e_poll_tx,
     lk8016e_commit_tx,
     lk8016e_tick,
+    lk8016e_describe,
+    Detail::LK8016ECanAdapter::reset,
+    Detail::LK8016ECanAdapter::gap,
+    Detail::LK8016ECanAdapter::stop,
 };
 } // namespace
 

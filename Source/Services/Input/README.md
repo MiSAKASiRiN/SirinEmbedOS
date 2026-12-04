@@ -1,5 +1,7 @@
 # Input 与 SirinRMT
 
+远程 VT03 沿用 vt03 输入来源。链路复位或序号缺口会清除该来源的旧输入及 VIDEO 上的 SirinRMT 状态。 [主控接入](../../../Docs/FDCANRouter.md)
+
 公开入口为 `Services/Input.h` 和 `Services/SirinRMT.h`。Input 保存每个输入设备的状态及明确的使能/禁用请求意图，不选择活动遥控器，不选择机器人模式、不做安装映射或速度限制，也不授予执行器权限。应用按名称取得来源句柄，各任务可以独立读取同一来源；来源优先级、安全门与控制映射属于父项目。用 InputCount/Describe 枚举已注册来源及其能力，用 SRNOS_INPUT_KEY_*、MOUSE_* 等枚举和 INPUT_BUTTON_MASK 构造可读按键掩码。
 
 ## 输入量

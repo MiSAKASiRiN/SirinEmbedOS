@@ -101,6 +101,31 @@ SRNOS_MessageResult SRNOS_MessageReceive(SRNOS_MessageRoute handle,SRNOS_Message
     }
     taskEXIT_CRITICAL();return SRNOS_MESSAGE_EMPTY;
 }
+void SRNOS_MessageDiscardTransport(uint8_t transport,uint16_t endpoint)
+{
+    if(!runtime()||!transport||(transport&~63u)||(transport&(transport-1u)))return;
+    taskENTER_CRITICAL();
+    for(unsigned i=0;i<count;i++) {
+        route *r=&routes[i];
+        if(!r->config.depth||!(r->config.transports&transport))continue;
+        unsigned kept=0;
+        const unsigned queued=r->stats.queued;
+        for(unsigned n=0;n<queued;n++) {
+            uint8_t *slot=r->storage+((r->head+n)%r->config.depth)*r->stride;
+            SRNOS_MessageInfo info;memcpy(&info,slot,sizeof(info));
+            if(info.origin.transport==transport&&info.origin.endpoint==endpoint) {
+                ++r->stats.dropped;continue;
+            }
+            if(kept!=n) {
+                uint8_t *destination=r->storage+((r->head+kept)%r->config.depth)*r->stride;
+                memmove(destination,slot,r->stride);
+            }
+            ++kept;
+        }
+        r->stats.queued=(uint16_t)kept;
+    }
+    taskEXIT_CRITICAL();
+}
 SRNOS_MessageResult SRNOS_MessageGetStats(SRNOS_MessageRoute handle,SRNOS_MessageStats *out)
 {
     if(!runtime())return SRNOS_MESSAGE_CONTEXT;

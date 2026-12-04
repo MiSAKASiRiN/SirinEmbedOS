@@ -21,6 +21,7 @@
 #include "SirinEmbedOS/Devices/CANFrame.h"
 
 namespace SRNOS::Devices {
+namespace Detail { struct DJI_GM6020CanAdapter; }
 
 
 struct GM6020State {
@@ -80,6 +81,8 @@ public:
     bool exportTx16(uint16_t* group_id, uint8_t* slot, int16_t* val) const;
 
 private:
+    friend struct Detail::DJI_GM6020CanAdapter;
+    bool transport_baseline_invalid_{false};
     const uint8_t  motor_id_;      // 1..7
     const uint32_t group_id_;      // 0x1FF or 0x2FF
     const uint32_t rx_id_;         // 0x205 + (motor_id-1) when rx_id==0

@@ -1,0 +1,49 @@
+#ifndef SRNOS_CAN_LINK_PACKET_INTERNAL_H
+#define SRNOS_CAN_LINK_PACKET_INTERNAL_H
+#include "SirinEmbedOS/IO/CAN/Link.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* One fixed protocol endpoint. IO preserves complete packets; InputIO owns
+ * VT framing, input publication, Message dispatch and remote input delivery. */
+#define SRNOS_CAN_LINK_PACKET_VT03 1u
+#define SRNOS_CAN_LINK_PACKET_DUPLEX 3u
+#define SRNOS_CAN_LINK_PACKET_MAX_BYTES 309u
+#define SRNOS_CAN_LINK_PACKET_QUEUE_DEPTH 4u
+#define SRNOS_CAN_LINK_PACKET_MAX_AGE_MS 50u
+typedef struct {
+    uint8_t kind, requested_port, flags;
+} SRNOS_CANLinkPacketBinding;
+typedef enum {
+    SRNOS_CAN_LINK_PACKET_OK = 0,
+    SRNOS_CAN_LINK_PACKET_FULL = -1,
+    SRNOS_CAN_LINK_PACKET_NOT_READY = -2,
+    SRNOS_CAN_LINK_PACKET_INVALID = -3,
+    SRNOS_CAN_LINK_PACKET_EMPTY = -4
+} SRNOS_CANLinkPacketResult;
+typedef struct {
+    uint64_t session;
+    uint32_t generation, age_ms;
+    uint16_t sequence;
+    uint8_t port;
+    uint32_t received_ms;
+} SRNOS_CANLinkPacketContext;
+/* Startup only. Request one immutable duplex UART on the peer. UART7 is reserved for RS485. */
+bool SRNOS_CANLinkBindPacket(const SRNOS_CANLinkPacketBinding *binding);
+/* Task-only, zero wait. OK copies the whole packet into a bounded TX FIFO;
+ * it is not peer delivery or UART completion. FULL leaves the FIFO unchanged.
+ * Expired/lost fragments are not retried and old sessions are never replayed. */
+SRNOS_CANLinkPacketResult SRNOS_CANLinkPacketWrite(const uint8_t *payload, uint16_t length);
+/* Task-only, zero wait. OK copies one complete current-session packet and its
+ * age (sender queue + receiver processing/queue, not a wire-time measurement).
+ * received_ms is the local SRNOS_TimeMs() estimate formed with the same clock
+ * sample as age_ms. Consumers must use it rather than an earlier service time
+ * minus age_ms; reading a packet does not refresh its source age.
+ * A too-small buffer leaves the packet queued. EMPTY follows stale-head purge.
+ * Callers must check context generation at their service boundary as well. */
+SRNOS_CANLinkPacketResult SRNOS_CANLinkPacketRead(uint8_t *payload, uint16_t capacity, uint16_t *length,
+                                                  SRNOS_CANLinkPacketContext *context);
+#ifdef __cplusplus
+}
+#endif
+#endif

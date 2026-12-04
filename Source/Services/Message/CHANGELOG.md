@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05
+
+- 加入按来源清理操作，供主控 VT 链路断线与换代使用。
+
 ## Unreleased - VT02/VT12（2026-11-01）
 
 - 按官方 2024 V1.6.4 增加 115200/8N1 的旧图传 A5 RX；0304 发布独立键鼠 Input，0302 原样送独立 VT02 Message transport。与裁判常规链路、VT03/13 互不混用。

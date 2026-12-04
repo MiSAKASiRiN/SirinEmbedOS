@@ -1,5 +1,7 @@
 # 通用 Message 分发
 
+远程 VT03 的 0x0311 沿用 VIDEO 传输。链路复位时清除 VIDEO 来源的待处理消息，其他来源保留队列顺序。 [主控接入](../../../Docs/FDCANRouter.md)
+
 `Services/Message.h` 提供有界、按 service/type 匹配的消息分发。消息与 Input 独立：配置、传感器附加数据、调试请求和其他业务数据均可使用消息，不必伪装成遥控通道。
 
 启动期注册 `SRNOS_MessageRouteConfig`，ApplicationConfigure 或 bind_channels 均可；Kernel 在所有应用绑定后冻结，再向 HostComm 注册对应 EVENT handler/TX topic。相同 service/type 可以多次订阅，每个订阅独立接收。最多 12 个路由（HOST 还受 SirinLink 共用 handler/topic 注册表约束），队列总预算上限 8192 B，单消息最大 480 B。错误的容量、端口冲突和冻结后注册会被拒绝。

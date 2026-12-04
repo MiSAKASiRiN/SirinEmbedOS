@@ -4,6 +4,7 @@
 #include "IO/CAN/Native/fdcan_internal.h"
 #include "../can_controller_internal.h"
 #include "../FD/can_fd_internal.h"
+#include "../Link/link_internal.h"
 #include "cmsis_os2.h"
 #include "stm32h7xx_hal.h"
 
@@ -41,7 +42,9 @@ static void route_rx_frame(SRNOS_CANChannel ch, const SRNOS_FDCANRxFrame *in)
         if (in->hdr.BitRateSwitch == FDCAN_BRS_ON) frame.flags |= SRNOS_CANFD_FRAME_FLAG_BRS;
         if (in->hdr.ErrorStateIndicator == FDCAN_ESI_PASSIVE) frame.flags |= SRNOS_CANFD_FRAME_FLAG_ESI;
         for (uint8_t i = 0u; i < length; ++i) frame.data[i] = in->data[i];
-        SRNOS_CANFDCoreOnRxFrame(ch, &frame, SRNOS_NativeCANBackendNowMs());
+        const uint32_t now_ms = SRNOS_NativeCANBackendNowMs();
+        if (!SRNOS_CANLinkReceive(ch, &frame, now_ms))
+            SRNOS_CANFDCoreOnRxFrame(ch, &frame, now_ms);
         return;
     }
 

@@ -68,10 +68,21 @@ bool SRNOS_FDCANStartAll(void);
 /* Start/stop single bus (bus = 1/2/3). */
 bool SRNOS_FDCANStart(uint8_t bus);
 void SRNOS_FDCANStop(uint8_t bus);
+/* Nonblocking cancellation request. Link fault path only; an in-progress
+ * wire frame cannot be recalled. No restart or timing change. */
+void SRNOS_FDCANAbortPending(uint8_t bus);
+/* Read-only TXBRP snapshot, including while stopped/recovering. A false result
+ * is not a delivery acknowledgement. Invalid buses also return false. */
+bool SRNOS_FDCANHasPending(uint8_t bus);
 /* TX worker only. Recovery never changes the frozen bit timing or filters.
  * Three attempts, each with 100 ms backoff and bounded hardware confirmation;
- * a latched failure needs a system restart. No blocking recovery in ISR. */
+ * ordinary controllers remain latched after failure. No recovery in ISR. */
 bool SRNOS_FDCANService(uint8_t bus, uint32_t now_ms);
+/* Link runtime only, under the CAN BASEPRI guard on its reserved controller.
+ * After recovery exhausts three attempts, re-arm no earlier than 250 ms later.
+ * Returns true only when re-armed; next Service performs the normal recovery.
+ * No HAL I/O, configuration changes, or retry of a failed startup profile. */
+bool SRNOS_FDCANRetryRecovery(uint8_t bus, uint32_t now_ms);
 uint32_t SRNOS_FDCANNextServiceWait(uint8_t bus, uint32_t now_ms);
 bool SRNOS_FDCANIsReady(uint8_t bus);
 

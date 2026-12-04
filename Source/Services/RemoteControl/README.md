@@ -1,5 +1,7 @@
 # 物理遥控输入
 
+VT03 可接在 Router 板的物理 UART。主控通过 vt03_router_port 声明该端口，InputIO 逐帧发布遥控输入并分发 VIDEO 消息。 [主控接入](../../../Docs/FDCANRouter.md)
+
 接入 VT03/VT13、DR16、W.Bus 或 VT02/VT12 时，分别设置 `remote.vt03_port`、`remote.dr16_port`、`remote.wbus_port` 或 `remote.vt02_port`。启用的协议在启动时绑定 Serial 并自动注册独立 Input 来源。运行期通过 [Input](../Input/README.md) 的快照/事件接口读取。SDK 不选择活动遥控器，不配置优先级、死区、底盘方向或控制模式。
 
 ## VT03/VT13 接入

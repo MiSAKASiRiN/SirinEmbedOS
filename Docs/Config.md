@@ -93,6 +93,8 @@ SRNOS_MessageResult AppReadStatus(SRNOS_MessageInfo *info, uint8_t *data, size_t
 | 日志与只读遥测 | 默认 CDC0 输出文本日志；若添加 UART 日志后端，还需分配独占的 TX 端口。只读变量登记名称、单位、类型、主机订阅频率上限，在采样任务中发布带时间戳的值。[Logging](../Source/Services/Logging/README.md) · [遥测示例](../Examples/Telemetry/README.md) |
 | 可修改并保存的变量 | 注册带稳定 ID、默认值和范围的 `Persistent<T>`，设置非零 `parameter_application_id` 和兼容版本。保留 `storage.enabled`、`load_parameters` 以启用启动加载；通过主机保存时还需启用 USB、SirinLink 和 `sirin_link_storage_enabled`。运行期 WRITE 更新 RAM，显式 SAVE 写入 EEPROM。多项参数在同一业务周期用 `SRNOS_ParametersSnapshot()` 读取一致副本。[配置及一致快照示例](../Examples/Parameters/README.md) · [EEPROM 布局](Storage.md) |
 
+启用独立 Router 板时，先声明主控链路，再注册远程电机、INS 或 VT 输入。[FDCAN Router 主控配置](FDCANRouter.md)
+
 ## 编译期资源预算
 
 串口用途和协议属于启动配置。要调整 SDK 允许覆盖的对象池、堆或默认任务栈容量，在父工程的 `add_subdirectory(SirinEmbedOS)` **之前**传入一份存在的配置头：

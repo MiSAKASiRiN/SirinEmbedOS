@@ -19,6 +19,7 @@
 
 | 任务 | 指南与示例 |
 |---|---|
+| 主控连接独立 FDCAN Router 板 | [主控配置、远程电机与姿态](FDCANRouter.md) |
 | 接电机、注册 CAN 回调或使用 CAN FD | [CAN 路由](../Source/IO/CAN/README.md) · [电机型号与 C620](../Source/Devices/Motors/README.md) · [CAN FD 示例](../Examples/CANFD/README.md) · [外置 MCP2518FD](../Source/Devices/MCP2518FD/README.md) |
 | 接入其他外部设备 | [超级电容](../Source/Devices/Supercapacitor/README.md) · [导航与视觉 CAN](../Source/Devices/NaviVision/README.md) · [TL42R](../Source/Devices/TL42R/README.md) |
 | 访问 SPI/I²C 或读取板载传感器 | [SPI](../Source/IO/SPI/README.md) · [I²C](../Source/IO/I2C/README.md) · [传感器与时序](Sensors.md) · [采样 API](../Source/Devices/Sensors/README.md) |

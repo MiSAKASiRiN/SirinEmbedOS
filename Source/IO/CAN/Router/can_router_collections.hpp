@@ -46,7 +46,8 @@ struct route_target_t {
 };
 
 struct route_table_t {
-    route_entry_t entries[SRNOS_CAN_ROUTER_ROUTE_CAPACITY];
+    route_entry_t *entries;
+    uint8_t capacity;
     uint8_t count;
 };
 
@@ -108,7 +109,7 @@ inline size_t route_upper_bound(const route_table_t &table,
 
 inline bool route_insert(route_table_t &table, const route_entry_t &entry)
 {
-    if (table.count >= SRNOS_CAN_ROUTER_ROUTE_CAPACITY) {
+    if (!table.entries || table.count >= table.capacity) {
         return false;
     }
     const size_t pos = route_upper_bound(table, entry.filter);
@@ -191,10 +192,11 @@ struct oneshot_slot_t {
 };
 
 struct oneshot_queue_t {
-    oneshot_slot_t slots[SRNOS_CAN_ROUTER_ONESHOT_Q_LEN];
-    uint8_t priority_heap[SRNOS_CAN_ROUTER_ONESHOT_Q_LEN];
-    uint8_t expiry_heap[SRNOS_CAN_ROUTER_ONESHOT_Q_LEN];
-    uint8_t free_stack[SRNOS_CAN_ROUTER_ONESHOT_Q_LEN];
+    oneshot_slot_t *slots;
+    uint8_t *priority_heap;
+    uint8_t *expiry_heap;
+    uint8_t *free_stack;
+    uint8_t capacity;
     uint8_t priority_size;
     uint8_t expiry_size;
     uint8_t free_count;
@@ -217,11 +219,14 @@ inline void oneshot_init(oneshot_queue_t &queue)
     if (queue.initialized) {
         return;
     }
-    std::memset(&queue, 0, sizeof(queue));
-    for (uint8_t i = 0u; i < SRNOS_CAN_ROUTER_ONESHOT_Q_LEN; ++i) {
-        queue.free_stack[i] = (uint8_t)(SRNOS_CAN_ROUTER_ONESHOT_Q_LEN - 1u - i);
+    queue.priority_size = queue.expiry_size = queue.depth = 0u;
+    if (queue.capacity != 0u) {
+        std::memset(queue.slots, 0, queue.capacity * sizeof(queue.slots[0]));
     }
-    queue.free_count = SRNOS_CAN_ROUTER_ONESHOT_Q_LEN;
+    for (uint8_t i = 0u; i < queue.capacity; ++i) {
+        queue.free_stack[i] = (uint8_t)(queue.capacity - 1u - i);
+    }
+    queue.free_count = queue.capacity;
     queue.initialized = true;
 }
 
@@ -429,7 +434,7 @@ inline bool oneshot_remove_if_seq(oneshot_queue_t &queue,
                                   uint8_t slot_index,
                                   uint32_t seq)
 {
-    if (slot_index >= SRNOS_CAN_ROUTER_ONESHOT_Q_LEN) {
+    if (slot_index >= queue.capacity) {
         return false;
     }
     const oneshot_slot_t &slot = queue.slots[slot_index];

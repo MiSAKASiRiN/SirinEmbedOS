@@ -1,5 +1,7 @@
 # CAN 通路
 
+FDCAN 主控客户端通过 v5 握手将远程逻辑通道映射到对端物理 CAN。主控保留电机对象、映射与复位确认，独立 Router 固件负责下游总线。 [主控接入](../../../Docs/FDCANRouter.md)
+
 Native/External 管理硬件收发，Router 管理 Classic 路由与 adapter，FD 管理独立的 FD 原始订阅与 one-shot 队列；三个 FDCAN handle、MCP 的 SPI/CS/INT 绑定与 GPIO EXTI 接线在 Board/Support/IO/can_board.cpp。硬件配置类型独立于 router context，MCP SPI 默认绑定共享同一配置。固定表之外无默认设备，显式 Attach 合同保持。
 
 ## 毫秒时间基准

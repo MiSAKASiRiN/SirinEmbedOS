@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-05
+
+- 支持主控接收远程 VT03 遥控与图传消息，按链路会话和源时间处理失效。
+
 ## Unreleased — 2026-11-11 配置与资源合同
 
 - DR16/VT03/W.Bus/VT02 的串口格式校验供系统配置和 Init 共用，保留 DR16/VT03 公开 CheckSerialConfig 返回约定；W.Bus 非 DUPLEX 配置在系统预检阶段拒绝。InputIO 创建与 4 KiB 启动预留共用栈常量。

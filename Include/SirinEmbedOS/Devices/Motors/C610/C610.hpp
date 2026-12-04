@@ -16,6 +16,7 @@
 #include "SirinEmbedOS/Devices/CANFrame.h"
 
 namespace SRNOS::Devices {
+namespace Detail { struct DJI_C610CanAdapter; }
 
 // ---- 公共 CAN 帧描述（最小集合）----
 
@@ -72,6 +73,8 @@ public:
     bool exportTx16(uint16_t* group_id, uint8_t* slot, int16_t* val) const;
 
 private:
+    friend struct Detail::DJI_C610CanAdapter;
+    bool transport_baseline_invalid_{false};
     const uint8_t  motor_id_;
     const uint32_t group_id_;
     const uint32_t rx_id_;

@@ -28,7 +28,11 @@ option(SIRINEMBEDOS_BUILD_EXAMPLE "Build the selected SDK example firmware" ${_s
 set(SIRINEMBEDOS_EXAMPLE "Minimal" CACHE STRING "SDK example: Minimal, InputMessages or VT02VT12")
 set_property(CACHE SIRINEMBEDOS_EXAMPLE PROPERTY STRINGS Minimal InputMessages VT02VT12)
 set(SIRINEMBEDOS_CONFIG_HEADER "" CACHE FILEPATH "Absolute path to application SDK configuration")
+option(SIRINEMBEDOS_CAN_ROUTER_CLIENT "Include the FDCAN Router master client" OFF)
 add_library(sirinos_config INTERFACE)
+if(SIRINEMBEDOS_CAN_ROUTER_CLIENT)
+    target_compile_definitions(sirinos_config INTERFACE SRNOS_CAN_ROUTER_CLIENT_ENABLE=1)
+endif()
 target_include_directories(sirinos_config INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/Include")
 if(SIRINEMBEDOS_CONFIG_HEADER)

@@ -34,6 +34,8 @@ void SRNOS_HeaterInit(bool enabled,float target,bool hardware_ok);
 SRNOS_HeaterStatus SRNOS_HeaterStep(const SRNOS_IMUSample samples[2],uint64_t now);
 void SRNOS_INSPublish(const SRNOS_INSSnapshot *);
 void SRNOS_INSPrepare(const SRNOS_INSConfig *);
+/* Kernel startup before CAN Link preparation; installs the fixed INS bridge. */
+bool SRNOS_INSLinkPrepare(const SRNOS_INSConfig *);
 void SRNOS_INSWorker(void *);
 #ifdef __cplusplus
 }

@@ -13,6 +13,41 @@
 #error "SRNOS_NETWORK_EXTENDED_ENABLE must be 0 or 1"
 #endif
 
+#ifndef SRNOS_CAN_ROUTER_CLIENT_ENABLE
+#define SRNOS_CAN_ROUTER_CLIENT_ENABLE 0
+#endif
+#if SRNOS_CAN_ROUTER_CLIENT_ENABLE != 0 && SRNOS_CAN_ROUTER_CLIENT_ENABLE != 1
+#error "SRNOS_CAN_ROUTER_CLIENT_ENABLE must be 0 or 1"
+#endif
+
+/* Per remote Classic channel; up to three channels after link reservation.
+ * Local CAN capacities are unchanged. All remote storage is statically
+ * bounded independently of the local channels; no runtime allocation. */
+#ifndef SRNOS_CAN_REMOTE_MAX_ADAPTERS
+#define SRNOS_CAN_REMOTE_MAX_ADAPTERS 16U
+#endif
+#ifndef SRNOS_CAN_REMOTE_GROUP_SHADOWS
+#define SRNOS_CAN_REMOTE_GROUP_SHADOWS 4U
+#endif
+#ifndef SRNOS_CAN_REMOTE_ROUTE_CAPACITY
+#define SRNOS_CAN_REMOTE_ROUTE_CAPACITY 32U
+#endif
+#ifndef SRNOS_CAN_REMOTE_ONESHOT_Q_LEN
+#define SRNOS_CAN_REMOTE_ONESHOT_Q_LEN 16U
+#endif
+#if SRNOS_CAN_REMOTE_ROUTE_CAPACITY < 1 || SRNOS_CAN_REMOTE_ROUTE_CAPACITY > 64
+#error "Remote CAN route capacity must be 1..64"
+#endif
+#if SRNOS_CAN_REMOTE_ONESHOT_Q_LEN < 1 || SRNOS_CAN_REMOTE_ONESHOT_Q_LEN > 64
+#error "Remote CAN oneshot capacity must be 1..64"
+#endif
+#if SRNOS_CAN_REMOTE_MAX_ADAPTERS < 1 || SRNOS_CAN_REMOTE_MAX_ADAPTERS > 64
+#error "Remote CAN adapter capacity must be 1..64"
+#endif
+#if SRNOS_CAN_REMOTE_GROUP_SHADOWS < 1 || SRNOS_CAN_REMOTE_GROUP_SHADOWS > 24
+#error "Remote CAN group capacity must be 1..24"
+#endif
+
 #ifndef SRNOS_APP_STACK_BYTES
 #define SRNOS_APP_STACK_BYTES 4096U
 #endif
