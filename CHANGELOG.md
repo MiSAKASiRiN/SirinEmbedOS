@@ -3,6 +3,7 @@
 ## Unreleased — 2026-12-06 UDP 突发发送
 
 - 父项目可用 `SRNOS_UDP_TX_BURST` 配置网络线程每轮的发送预算与队列容量，默认每轮一包、两槽。混合 5 Hz 与 100 Hz 的 SOURCE 遥测可配置为每轮三包。
+- 默认配置 Minimal Debug 及选用三包预算的父项目 Debug、Release 构建通过。实板 ECM 直连 12 秒内按两组频率收齐，UDP 序号连续。[网络验证](Source/Services/Network/CHANGELOG.md)
 
 ## Unreleased — 2026-12-05 USB 主机会话
 

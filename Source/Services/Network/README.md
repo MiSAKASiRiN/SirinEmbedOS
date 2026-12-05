@@ -154,7 +154,7 @@ bool take_stop_event(void)
 优先级 15、6 KiB 栈的 Network worker。每轮最多读取四帧、默认处理一条 UDP 发送，
 随后显式等待 5 ms；Kernel 的 loop period 字段仅用于统计，不能替代等待。
 服务私有预算函数复用创建线程的栈常量，额外保守预算保持 7 KiB RTOS heap，协议栈使用独立 8 KiB 静态 D1 heap，
-不向应用堆动态申请内存。队列为共享 TX 两槽 + 一个 worker pending 槽、四端口各
+不向应用堆动态申请内存。默认配置使用共享 TX 两槽、一个 worker pending 槽，四端口各
 一个 RX 槽；未配置端口不建立 queue/PCB，固定容量存储仍计入链接预算。
 接收策略共用一个约 1.5 KiB 的 worker 静态快照缓冲，不额外增加每端口完整报文槽，
 不增加线程栈；锁存标记与队列的修改由短临界区共同保护。
