@@ -35,6 +35,8 @@ ICMP Echo 由 worker 自动响应，不需要应用轮询；ICMP 错误处理使
 - `SRNOS_NetworkGetStatus`：配置、就绪/链路状态和计数。`udp_submitted` 表示
   协议栈已交给二层；MAC 完成须另外查看 `SRNOS_EthernetGetStatus`，UDP 没有送达保证。
 
+父项目可以在 SDK 配置头设置 `SRNOS_UDP_TX_BURST`（1～4，默认 1），指定网络线程每个 5 ms 周期最多处理几个已排队的数据报。发送队列至少两槽，并能容纳一次完整突发。每增加一槽约增加 1.5 KiB 静态 RAM。等待 ARP 时保留队首，下一周期再试。
+
 SDK 不注册默认业务 UDP 服务。应用自行消费和发送数据，并定义业务协议。
 无网关时只支持同子网通信。
 调用 Send/Receive 的应用任务需为其约 1.5 KiB 局部复制留出栈空间。
@@ -149,7 +151,7 @@ bool take_stop_event(void)
 ## 所有权、调度与资源
 
 `NO_SYS=1` 不意味着忙循环：所有 lwIP 调用（含 `sys_check_timeouts`）仅发生在
-优先级 15、6 KiB 栈的 Network worker。每轮最多读取四帧、处理一条 UDP 发送，
+优先级 15、6 KiB 栈的 Network worker。每轮最多读取四帧、默认处理一条 UDP 发送，
 随后显式等待 5 ms；Kernel 的 loop period 字段仅用于统计，不能替代等待。
 服务私有预算函数复用创建线程的栈常量，额外保守预算保持 7 KiB RTOS heap，协议栈使用独立 8 KiB 静态 D1 heap，
 不向应用堆动态申请内存。队列为共享 TX 两槽 + 一个 worker pending 槽、四端口各

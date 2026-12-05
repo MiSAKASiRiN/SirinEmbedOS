@@ -259,15 +259,15 @@ static void receive_frames(void)
         if (interface.input(p,&interface)!=ERR_OK) { pbuf_free(p); ++current.rx_dropped; }
     }
 }
-static void send_datagram(void)
+static bool send_datagram(void)
 {
     if (!pending) {
-        if (xQueueReceive(tx_queue,&tx_item,0)!=pdPASS) return;
+        if (xQueueReceive(tx_queue,&tx_item,0)!=pdPASS) return false;
         pending=true; next_arp=SRNOS_TimeMs();
     }
     uint32_t now=SRNOS_TimeMs();
     if (tx_item.epoch!=current.link_epoch || (uint32_t)(now-tx_item.queued_ms)>SRNOS_UDP_LIFETIME_MS) {
-        pending=false; ++current.udp_tx_dropped; return;
+        pending=false; ++current.udp_tx_dropped; return true;
     }
     ip_addr_t destination;
     ip_address(ip_2_ip4(&destination),tx_item.destination);
@@ -280,15 +280,16 @@ static void send_datagram(void)
         /* Resolve before udp_sendto: no application payload retained by lwIP's
          * longer ARP queue timeout. One pending item bounds head-of-line delay. */
         if ((int32_t)(now-next_arp)>=0) { (void)etharp_request(&interface,neighbor); next_arp=now+20u; }
-        return;
+        return false;
     }
     struct pbuf *p=pbuf_alloc(PBUF_TRANSPORT,tx_item.length,PBUF_RAM);
-    if (!p) { ++current.udp_tx_dropped; pending=false; return; }
+    if (!p) { ++current.udp_tx_dropped; pending=false; return false; }
     pbuf_take(p,tx_item.data,tx_item.length);
     if (udp_sendto(ports[tx_item.port_index],p,&destination,tx_item.port)==ERR_OK) ++current.udp_submitted;
     else ++current.udp_tx_dropped;
     pbuf_free(p);
     pending=false;
+    return true;
 }
 static void step(void *context)
 {
@@ -315,7 +316,13 @@ static void step(void *context)
         if (up) { netif_set_link_up(&interface); netif_set_up(&interface); }
     }
     SRNOS_NTPStep(up,current.link_epoch);
-    if (up) { receive_frames(); SRNOS_NetworkTCPStep(); send_datagram(); }
+    if (up) {
+        receive_frames();
+        SRNOS_NetworkTCPStep();
+        for (unsigned i=0; i<SRNOS_UDP_TX_BURST; ++i) {
+            if (!send_datagram()) break;
+        }
+    }
     sys_check_timeouts();
     publish();
 }

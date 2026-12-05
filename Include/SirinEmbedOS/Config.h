@@ -13,6 +13,14 @@
 #error "SRNOS_NETWORK_EXTENDED_ENABLE must be 0 or 1"
 #endif
 
+/* Maximum queued UDP datagrams drained per 5 ms Network worker cycle. */
+#ifndef SRNOS_UDP_TX_BURST
+#define SRNOS_UDP_TX_BURST 1u
+#endif
+#if SRNOS_UDP_TX_BURST < 1 || SRNOS_UDP_TX_BURST > 4
+#error "SRNOS_UDP_TX_BURST must be 1..4"
+#endif
+
 #ifndef SRNOS_CAN_ROUTER_CLIENT_ENABLE
 #define SRNOS_CAN_ROUTER_CLIENT_ENABLE 0
 #endif

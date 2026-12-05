@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-06 UDP 突发发送
+
+- 父项目可用 `SRNOS_UDP_TX_BURST` 配置网络线程每轮的发送预算与队列容量，默认每轮一包、两槽。混合 5 Hz 与 100 Hz 的 SOURCE 遥测可配置为每轮三包。
+
 ## Unreleased — 2026-12-05 USB 主机会话
 
 - 双 CDC 与 ECM 共用 SirinLink 命令、参数持久化和遥测。ECM 使用单客户端协议 TCP、会话绑定的遥测 UDP 和独立日志 TCP。父项目使用常规 Logging 接口。原独立 SirinDiag 接口迁移为可选的描述、模型关联与来源健康服务。[接入与迁移](Docs/USBHost.md)

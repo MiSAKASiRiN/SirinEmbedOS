@@ -1,5 +1,6 @@
 #ifndef SRNOS_NETWORK_H
 #define SRNOS_NETWORK_H
+#include "SirinEmbedOS/Config.h"
 #include <stdbool.h>
 #include <stdint.h>
 #ifdef __cplusplus
@@ -7,7 +8,7 @@ extern "C" {
 #endif
 #define SRNOS_UDP_PORT_LIMIT 4u
 #define SRNOS_UDP_PAYLOAD_MAX 1472u
-#define SRNOS_UDP_TX_DEPTH 2u
+#define SRNOS_UDP_TX_DEPTH ((SRNOS_UDP_TX_BURST > 2u) ? SRNOS_UDP_TX_BURST : 2u)
 #define SRNOS_UDP_LIFETIME_MS 100u
 typedef enum {
     SRNOS_NETWORK_OK = 0, SRNOS_NETWORK_INVALID = -1,
