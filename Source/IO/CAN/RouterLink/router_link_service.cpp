@@ -293,6 +293,7 @@ static bool valid_map(const Record *records,size_t count,void *) {
     }
     return true;
 }
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 struct Manifest { Record records[MaxRecords]; size_t count; uint8_t next_entity, channels[4][SRNOS_CAN_REMOTE_MAX_ADAPTERS]; };
 static bool describe(SRNOS_CANChannel ch,uint8_t adapter,const SRNOS_CANRouteDescriptor *route,void *user) {
     auto &m=*static_cast<Manifest *>(user);const unsigned bus=unsigned(ch)-0x81u;
@@ -354,6 +355,7 @@ static bool remote_push(SRNOS_CANChannel ch,const SRNOS_CANFrame *frame,SRNOS_CA
 static void remote_signal(SRNOS_CANChannel) { wake(); }
 static const SRNOS_CANRouterBackendOps remote_ops={remote_start,remote_free,remote_push,remote_signal,SRNOS_TimeMs,nullptr};
 
+#endif
 static bool push(const Frame &frame) {
     Guard g;if(inflight>=2 || !SRNOS_FDCANIsReady(config.local_controller))return false;
     if(frame.data[1]>=uint8_t(Type::Data) && frame.data[1]<=uint8_t(Type::EventAck) && !ready)return false;
@@ -877,32 +879,32 @@ extern "C" bool SRNOS_CANRouterLinkPrepare(void) {
         if(bus!=config.local_controller && c && c->mode==SRNOS_CAN_MODE_CLASSIC && c->nominal_bitrate==1000000 &&
            !SRNOS_CANRouterCoreHasRegistrations(uint8_t(bus)))mask|=uint8_t(1u<<(bus-1));
     }
-    if constexpr (BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER) {
-        Manifest manifest{};
-        std::memset(source_adapter,0xff,sizeof(source_adapter));
-        if(!SRNOS_CANRouterCoreVisitRemoteDescriptors(describe,&manifest) ||
-           !SRNOS_CANRouterCoreVisitRemoteStops(describe_stop,&manifest))return false;
-        if(stream_bound && stream_binding.requested_period_ms) {
-            if(manifest.count==MaxRecords)return false;
-            auto &r=manifest.records[manifest.count++];r.kind=RecordKind::Stream;r.channel=0;r.entity=++manifest.next_entity;
-            r.stream={stream_binding.kind,stream_binding.requested_period_ms};
-        }
-        if(packet_bound) {
-            if(manifest.count==MaxRecords)return false;
-            auto &r=manifest.records[manifest.count++];r.kind=RecordKind::Packet;r.channel=0;r.entity=++manifest.next_entity;
-            r.packet={packet_binding.kind,packet_binding.requested_port,packet_binding.flags};
-        }
-        if(!valid_map(manifest.records,manifest.count,nullptr) ||
-           !engine.Initialize(BuildRole,config.local_controller,config.router_controller,SRNOS_SystemBootId(),mask,
-                              manifest.records,manifest.count,valid_map,nullptr))return false;
-        for(unsigned bus=1;bus<=4;++bus)if(remote_mask&(1u<<(bus-1)))
-            SRNOS_CANRouterCoreSetBackend(uint8_t(0x80u+bus),&remote_ops);
-    } else {
-        /* Keep advertised buses reserved throughout discovery and activation. */
-        downstream_mask=mask;
-        if(!engine.Initialize(BuildRole,config.local_controller,0,SRNOS_SystemBootId(),mask,
-                              nullptr,0,valid_map,nullptr))return false;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
+    Manifest manifest{};
+    std::memset(source_adapter,0xff,sizeof(source_adapter));
+    if(!SRNOS_CANRouterCoreVisitRemoteDescriptors(describe,&manifest) ||
+       !SRNOS_CANRouterCoreVisitRemoteStops(describe_stop,&manifest))return false;
+    if(stream_bound && stream_binding.requested_period_ms) {
+        if(manifest.count==MaxRecords)return false;
+        auto &r=manifest.records[manifest.count++];r.kind=RecordKind::Stream;r.channel=0;r.entity=++manifest.next_entity;
+        r.stream={stream_binding.kind,stream_binding.requested_period_ms};
     }
+    if(packet_bound) {
+        if(manifest.count==MaxRecords)return false;
+        auto &r=manifest.records[manifest.count++];r.kind=RecordKind::Packet;r.channel=0;r.entity=++manifest.next_entity;
+        r.packet={packet_binding.kind,packet_binding.requested_port,packet_binding.flags};
+    }
+    if(!valid_map(manifest.records,manifest.count,nullptr) ||
+       !engine.Initialize(BuildRole,config.local_controller,config.router_controller,SRNOS_SystemBootId(),mask,
+                          manifest.records,manifest.count,valid_map,nullptr))return false;
+    for(unsigned bus=1;bus<=4;++bus)if(remote_mask&(1u<<(bus-1)))
+        SRNOS_CANRouterCoreSetBackend(uint8_t(0x80u+bus),&remote_ops);
+#else
+    /* Keep advertised buses reserved throughout discovery and activation. */
+    downstream_mask=mask;
+    if(!engine.Initialize(BuildRole,config.local_controller,0,SRNOS_SystemBootId(),mask,
+                          nullptr,0,valid_map,nullptr))return false;
+#endif
     status.generation=1;status.reset_count=1;stop_mode=BuildRole==SRNOS_CAN_ROUTER_LINK_ROUTER;
     prepared=true;
     if constexpr (BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER)reset_remote();
