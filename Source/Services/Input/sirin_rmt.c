@@ -95,8 +95,12 @@ static receiver receivers[4];
 static unsigned receiver_count;
 void SRNOS_SirinRMTInvalidateVT02(uint16_t endpoint)
 {
+    SRNOS_SirinRMTInvalidateTransport(SRNOS_MESSAGE_VT02,endpoint);
+}
+void SRNOS_SirinRMTInvalidateTransport(uint8_t transport,uint16_t endpoint)
+{
     for(unsigned i=0;i<receiver_count;i++)
-        if(receivers[i].owner.transport==SRNOS_MESSAGE_VT02&&receivers[i].owner.endpoint==endpoint)
+        if(receivers[i].owner.transport==transport&&receivers[i].owner.endpoint==endpoint)
             (void)SRNOS_InputInvalidate(receivers[i].source,SRNOS_INPUT_FRAME_LOST);
 }
 static bool same_peer(const SRNOS_MessageOrigin *a,const SRNOS_MessageOrigin *b)

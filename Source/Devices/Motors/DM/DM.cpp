@@ -35,10 +35,59 @@ void writeFloat(SRNOS_CANFrame& frame, size_t offset, float value) {
 } // namespace
 
 struct Detail::DMCanAdapter {
+    static void reset(void* obj) {
+        if (!obj) return;
+        auto& motor = *static_cast<DMMotor*>(obj);
+        StateGuard guard;
+        motor.command_ = {};
+        motor.pending_ = 0;
+        motor.wraps_ = 0;
+        motor.feedback_ = {};
+    }
+    static void gap(void* obj) {
+        if (!obj) return;
+        auto& motor = *static_cast<DMMotor*>(obj);
+        StateGuard guard;
+        motor.feedback_.online = false;
+        motor.wraps_ = 0;
+    }
+    static bool stop(void* obj, SRNOS_CANFrame* out) {
+        if (!obj || !out) return false;
+        const auto& motor = *static_cast<const DMMotor*>(obj);
+        SRNOS_CANFrame frame{};
+        frame.id = motor.command_sid_;
+        frame.dlc = 8u;
+        std::memset(frame.data, 0xff, 7u);
+        frame.data[7] = disable_code;
+        *out = frame;
+        return true;
+    }
     static size_t filterCount(void*) { return 1; }
     static bool filter(void* obj, size_t index, SRNOS_CANRxFilter* out) {
         if (index != 0) return false;
         *out = {static_cast<DMMotor*>(obj)->config_.feedback_sid, 0};
+        return true;
+    }
+    static bool describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
+        if (!obj || !out || index > 2u) return false;
+        const auto& motor = *static_cast<const DMMotor*>(obj);
+        SRNOS_CANRouteDescriptor route{};
+        route.length = 8u;
+        route.group_slot = SRNOS_CAN_ROUTE_RAW_SLOT;
+        route.delivery = SRNOS_CAN_ROUTE_PERIODIC;
+        if (index == 0u) {
+            route.id = motor.config_.feedback_sid;
+            route.period_ms = 1u;
+            route.direction = SRNOS_CAN_ROUTE_RX;
+            route.match_mask = 0x0fu;
+            route.match_value = static_cast<uint8_t>(motor.config_.can_id & 0x0fu);
+        } else {
+            route.id = motor.command_sid_;
+            route.direction = SRNOS_CAN_ROUTE_TX;
+            if (index == 2u) route.delivery = SRNOS_CAN_ROUTE_EVENT;
+            else if (motor.config_.mode == DMMode::Velocity) route.length = 4u;
+        }
+        *out = route;
         return true;
     }
     static void receive(void* obj, const SRNOS_CANFrame* frame, uint32_t now_ms) {
@@ -81,7 +130,8 @@ struct Detail::DMCanAdapter {
 int DMMotor::registerCan(SRNOS_CANChannel channel, const DMConfig& config, uint32_t period_ms) {
     using Adapter = Detail::DMCanAdapter;
     static const SRNOS_CANAdapterOps ops{Adapter::filterCount, Adapter::filter, Adapter::receive,
-                                         Adapter::poll, Adapter::commit, Adapter::tick};
+        Adapter::poll, Adapter::commit, Adapter::tick, Adapter::describe,
+        Adapter::reset, Adapter::gap, Adapter::stop};
     if (channel_) return -2;
     if (!channel || !period_ms || config.model > DMModel::DM8009P || config.mode > DMMode::ForcePosition)
         return -1;

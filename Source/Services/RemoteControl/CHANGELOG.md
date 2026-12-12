@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — 2026-12-02 设备确认会话校验
+
+- VT Link 消费者调用设备复位确认时同时传入事件 session，适配四参数公开 API；保留只确认设备、不同步失效 VT/Input 的行为。全链复位仍清输入及旧包，独立回归与固件验证见 CAN 模块本轮记录。
+
+## Unreleased — 2026-12-02 设备隔离
+
+- VT Link 消费者确认独立设备复位事件但不清 VT/Input/Message，保留全链会话复位的原清理；协议整体升级 v5，原 received_ms 时间修复保持。板端与集成验证随 CAN 隔离记录。
+
+## Unreleased — 2026-12-02 远程包接收时间
+
+- RC 与 A5/0311 消费改用 Link 读取上下文的 `received_ms`，避免 InputIO 周期起点早于 PacketRead 时钟时，减去较新的年龄产生伪时间回退、额外 Input epoch 或错误 Message 时间。保留原运输年龄、过期检查、逐帧边沿和相对增量；不刷新包的有效期，不改变公共 API、线协议、线程或栈配置。
+- 实际源码通过严格告警及 ASan/UBSan 的 15 个集成场景，包含同周期两包、32 位时钟回绕及 0311 时间；对照旧消费逻辑时，两次发布可使时间回退 2 ms 并额外增加两次 epoch，修复后保持原时间和 epoch。原有逐帧边沿、相对量、复位、代次切换、UART 故障与背压场景保持通过；16 个 Link Packet 场景及直接 PacketRead 过期检查通过。ST Arm Clang 完成受影响 Link/VT03 实现编译；完整固件与板端表现待集成实测，此问题不能解释物理 UART RX 停流。
+
+## Unreleased — 2026-12-01 VT03/VT13 双向 FDCAN 转发
+
+- 启动配置增加主控远程端口请求与 Router 导出声明；本地绑定、远程接收和导出三种模式互斥，并检查 CAN Link 角色、双向 UART 能力和资源冲突。Router 在启动期预留一份串口资源，首次映射后选择并固定物理 UART，重连复用该端口。
+- InputIO 复用 VT03 解码、Input、Message 与 VideoLink：每份有效 21 字节 RC 分别发布，保留按键边沿与相对增量；39 字节 0x0311 转发保持 VIDEO 来源和接收年龄，反向 0x0310 保持完整 309 字节与原有 40 Hz 限制。CAN worker 只处理有界传输队列，不执行输入回调或串口阻塞操作。
+- 串口错误、恢复和溢出在读取前后复核；即使 UART 尚未恢复，也通过存活的板间链路发送有序失效标记，先清远程 Input、SirinRMT、VIDEO 来源队列和待发送应答，再接收新状态。链路重置先清状态，Router 还须等串口已接受的 TX 完成或取消后再确认；保留 SirinRMT 去重状态，避免跨会话重放旧使能与缓存应答。
+- 12 组 ASan/UBSan 主机集成回归通过，使用实际 InputIO、VT03 Link、Framer、Input、SirinRMT、Message、VideoLink 和协议编解码，仅替代 RTOS、Serial 与 CAN packet 边缘。覆盖配置互斥、延后选口、本地等价用法、逐帧边沿/增量、双向完整帧、复制所有权、背压、CRC/嵌套 A9、分片超时、读取中途串口错误、断线立即失效、混合来源队列清理、接收年龄、读取边界 generation 变化、取消后等待 TX 清空及不重放。
+- ARM 构建的静态栈记录中，VT03LinkStep（含内联串口轮询）为 936 字节；Router 反向入串口的已知调用链约 1840 字节，主控内置 SirinRMT 解码链约 1664 字节，继续使用原 InputIO 3072 字节栈。以上不含全部小型被调函数和异常现场；自定义 Message 回调若同步调用 MessageSend VIDEO，基础调用链约 2304 字节，须另计业务回调栈。实际栈高水位仍以板端测量为准。
+- 双板修正启动屏障后，首次启动至排空的 RC 逐帧 Input 事件、按键边沿/相对总量、0311 Message 和反向 Packet/UART TC 完整对账通过；与电机零指令、反馈和 INS 并行的稳定窗口没有新增内容或传输错误。暂停 Router 使 Input/业务门控失效、队列清空，重连后新 epoch 恢复；UART9 冻结后拒绝运行中的新 UART8 请求，重启后同一 Router 固件首次选择 UART8 并恢复业务。实测 InputIO/Serial 栈余量、heap、包数、软件年龄、故障期拒收及夹具观察边界见[根 CHANGELOG 的 VT03/VT13 记录](../../../CHANGELOG.md)。VT03/VT13 实体仍未接线，RX 由软件注入；仅验证真实 FDCAN 双向链路、SDK 接口与 UART DMA/TC，不包含物理 UART RX、外部接收或设备兼容性验收。
+
 ## Unreleased — 2026-11-11 配置与资源合同
 
 - DR16/VT03/W.Bus/VT02 的串口格式校验供系统配置和 Init 共用，保留 DR16/VT03 公开 CheckSerialConfig 返回约定；W.Bus 非 DUPLEX 配置在系统预检阶段拒绝。InputIO 创建与 4 KiB 启动预留共用栈常量。

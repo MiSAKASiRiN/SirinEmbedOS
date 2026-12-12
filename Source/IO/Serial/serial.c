@@ -20,8 +20,8 @@ uint32_t SRNOS_SerialHeapBudget(size_t channel_count)
 struct SRNOS_SerialChannel {
  SRNOS_SerialConfig config;
  const void *owner;
- bool configured;
- volatile bool active, tx_done, error, cancel_tx;
+ volatile bool configured;
+ volatile bool active, tx_done, error, cancel_tx, start_pending;
  uint32_t tx_started_ms, recover_after_ms;
  volatile uint32_t last_activity_ms;
  volatile uint32_t rx_head, rx_tail;
@@ -32,7 +32,20 @@ struct SRNOS_SerialChannel {
  StaticSemaphore_t rx_event_storage, tx_event_storage;
  volatile SRNOS_SerialStats stats;
 };
-static SRNOS_SerialChannel channels[SRNOS_SERIAL_PORT_COUNT];
+static SRNOS_SerialChannel channels[SRNOS_SERIAL_CHANNEL_COUNT];
+/* Reserve one queue/mutex, not one set per candidate port. Semaphore control
+ * blocks must stay at their original addresses after creation; the selected
+ * channel retains these handles instead of copying live RTOS objects. */
+static struct {
+ SRNOS_SerialConfig config;
+ const void *owner;
+ SRNOS_SerialChannel *channel;
+ uint8_t available_mask;
+ osMutexId_t gate;
+ osMessageQueueId_t tx_queue;
+ osSemaphoreId_t rx_event, tx_event;
+ StaticSemaphore_t rx_event_storage, tx_event_storage;
+} deferred;
 static bool frozen, started;
 static osThreadId_t worker;
 static uint32_t ticks(uint32_t ms) {
@@ -52,7 +65,7 @@ static void wait_event(osSemaphoreId_t event,uint32_t timeout) {
 }
 static bool task_context(void) { return !SRNOS_SerialBoardIsInISR() && osKernelGetState()==osKernelRunning; }
 static bool valid(const SRNOS_SerialChannel *c) {
- for(size_t i=1;i<SRNOS_SERIAL_PORT_COUNT;i++) if(c==&channels[i]) return c->configured;
+ for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++) if(c==&channels[i]) return c->configured;
  return false;
 }
 SRNOS_SerialStatus SRNOS_SerialValidate(const SRNOS_SerialConfig *cfg,size_t n) {
@@ -72,11 +85,15 @@ SRNOS_SerialStatus SRNOS_SerialValidate(const SRNOS_SerialConfig *cfg,size_t n) 
 SRNOS_SerialStatus SRNOS_SerialConfigure(const SRNOS_SerialConfig *cfg,size_t n) {
  if(frozen) return SRNOS_SERIAL_FROZEN;
  SRNOS_SerialStatus s=SRNOS_SerialValidate(cfg,n); if(s) return s;
- for(size_t i=0;i<n;i++){channels[cfg[i].port].config=cfg[i];channels[cfg[i].port].configured=true;}
+ for(size_t i=0;i<n;i++){
+  SRNOS_SerialChannel *c=&channels[SRNOS_SerialPortIndex(cfg[i].port)];
+  c->config=cfg[i];c->configured=true;
+ }
  frozen=true; return SRNOS_SERIAL_OK;
 }
 static SRNOS_SerialChannel *lookup(SRNOS_SerialPortId p) {
- return p>SRNOS_SERIAL_NONE&&p<SRNOS_SERIAL_PORT_COUNT&&channels[p].configured?&channels[p]:NULL;
+ size_t index=SRNOS_SerialPortIndex(p);
+ return index<SRNOS_SERIAL_CHANNEL_COUNT&&channels[index].configured?&channels[index]:NULL;
 }
 SRNOS_SerialChannel *SRNOS_SerialGetChannel(SRNOS_SerialPortId p) {
  SRNOS_SerialChannel *c=lookup(p);
@@ -91,6 +108,59 @@ SRNOS_SerialStatus SRNOS_SerialClaim(SRNOS_SerialChannel *c,const void *owner) {
  if(!valid(c)||!owner) return SRNOS_SERIAL_ARGUMENT;
  if(c->owner&&c->owner!=owner) return SRNOS_SERIAL_CONFLICT;
  c->owner=owner;return SRNOS_SERIAL_OK;
+}
+static bool SRNOS_SerialConfigEqual(const SRNOS_SerialConfig *a,const SRNOS_SerialConfig *b) {
+ return a->port==b->port && a->baud_rate==b->baud_rate && a->data_bits==b->data_bits &&
+     a->stop_bits==b->stop_bits && a->parity==b->parity && a->mode==b->mode &&
+     a->rx_enabled==b->rx_enabled && a->tx_enabled==b->tx_enabled && a->rx_inverted==b->rx_inverted;
+}
+SRNOS_SerialStatus SRNOS_SerialReserveDeferred(const SRNOS_SerialConfig *config,const void *owner,uint8_t *mask) {
+ if(!config||!owner||!mask)return SRNOS_SERIAL_ARGUMENT;
+ *mask=0;
+ const osKernelState_t state=osKernelGetState();
+ if(started||(state!=osKernelInactive&&state!=osKernelReady))return SRNOS_SERIAL_FROZEN;
+ if(!frozen||SRNOS_SerialBoardIsInISR())return SRNOS_SERIAL_STATE;
+ if(config->port!=SRNOS_SERIAL_NONE||config->mode!=SRNOS_SERIAL_DUPLEX||!config->rx_enabled||!config->tx_enabled)
+  return SRNOS_SERIAL_ARGUMENT;
+ SRNOS_SerialConfig candidate=*config;candidate.port=SRNOS_SERIAL_USART1;
+ SRNOS_SerialStatus status=SRNOS_SerialValidate(&candidate,1);if(status)return status;
+ if(deferred.owner) {
+  if(deferred.owner!=owner||!SRNOS_SerialConfigEqual(config,&deferred.config))return SRNOS_SERIAL_CONFLICT;
+  *mask=deferred.available_mask;return SRNOS_SERIAL_OK;
+ }
+ uint8_t available=0;
+ for(unsigned i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++)
+  if(i!=SRNOS_SerialPortIndex(SRNOS_SERIAL_UART7)&&!channels[i].configured)available|=(uint8_t)(1u<<i);
+ if(!available)return SRNOS_SERIAL_CONFLICT;
+ deferred.config=*config;deferred.owner=owner;deferred.available_mask=available;
+ *mask=available;return SRNOS_SERIAL_OK;
+}
+SRNOS_SerialStatus SRNOS_SerialActivateDeferred(const void *owner,SRNOS_SerialPortId port,SRNOS_SerialChannel **out) {
+ if(!out)return SRNOS_SERIAL_ARGUMENT;
+ *out=NULL;
+ if(!started||!task_context())return SRNOS_SERIAL_STATE;
+ size_t index=SRNOS_SerialPortIndex(port);
+ if(!owner||index>=SRNOS_SERIAL_CHANNEL_COUNT)return SRNOS_SERIAL_ARGUMENT;
+ SRNOS_SerialStatus result=SRNOS_SERIAL_OK;SRNOS_SerialChannel *selected=NULL;
+ taskENTER_CRITICAL();
+ if(owner!=deferred.owner||!(deferred.available_mask&(1u<<index)))result=SRNOS_SERIAL_CONFLICT;
+ else if(deferred.channel) {
+  if(deferred.channel->config.port!=port)result=SRNOS_SERIAL_FROZEN;
+  else selected=deferred.channel;
+ } else if(channels[index].configured)result=SRNOS_SERIAL_CONFLICT;
+ else if(!deferred.gate||!deferred.tx_queue||!deferred.rx_event||!deferred.tx_event||!worker)result=SRNOS_SERIAL_STATE;
+ else {
+  selected=&channels[index];selected->config=deferred.config;selected->config.port=port;selected->owner=owner;
+  selected->gate=deferred.gate;selected->tx_queue=deferred.tx_queue;
+  selected->rx_event=deferred.rx_event;selected->tx_event=deferred.tx_event;
+  selected->stats.last_error=SRNOS_SERIAL_STATE;selected->start_pending=true;
+  /* Publish only after all fields/handles are usable by the worker/IRQ. */
+  __atomic_store_n(&selected->configured,true,__ATOMIC_RELEASE);
+  deferred.channel=selected;
+ }
+ taskEXIT_CRITICAL();
+ if(selected){*out=selected;(void)osThreadFlagsSet(worker,1u);}
+ return result;
 }
 size_t SRNOS_SerialDmaDelta(size_t *cursor,size_t pos,size_t size) {
  if(!cursor||!size||pos>size||*cursor>=size) return 0;
@@ -128,9 +198,14 @@ void SRNOS_SerialOnError(SRNOS_SerialPortId p) {
 }
 static void serial_service_step(void) {
  SRNOS_SerialPacket packet;
-  for(size_t i=1;i<SRNOS_SERIAL_PORT_COUNT;i++) {
+  for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++) {
    SRNOS_SerialChannel *c=&channels[i]; if(!c->configured)continue;
    uint32_t before=c->stats.tx_completed;
+   if(c->start_pending) {
+    c->start_pending=false;
+    if(SRNOS_SerialBoardStart(&c->config)){c->error=true;c->stats.last_error=SRNOS_SERIAL_IO;}
+    else {c->stats.hardware_ready=true;c->stats.last_error=SRNOS_SERIAL_OK;}
+   }
    if(c->cancel_tx) {
     if(c->active){SRNOS_SerialBoardAbortTx(c->config.port);c->active=false;c->stats.tx_errors++;c->stats.tx_completed++;}
     c->tx_done=false;
@@ -161,9 +236,9 @@ static void serial_service_step(void) {
 static void serial_step(void *arg){(void)arg;serial_service_step();}
 static uint32_t serial_next_wait(void) {
  uint32_t now=now_ms(),wait=UINT32_MAX;
- for(size_t i=1;i<SRNOS_SERIAL_PORT_COUNT;i++) {
+ for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++) {
   SRNOS_SerialChannel *c=&channels[i];if(!c->configured)continue;
-  if(c->cancel_tx || c->tx_done || (!c->active&&!c->error&&osMessageQueueGetCount(c->tx_queue)))return 0;
+  if(c->start_pending || c->cancel_tx || c->tx_done || (!c->active&&!c->error&&osMessageQueueGetCount(c->tx_queue)))return 0;
   uint32_t deadline=0;
   if(c->error)deadline=c->recover_after_ms;
   else if(c->active)deadline=c->tx_started_ms+101u+(SRNOS_SERIAL_MAX_WRITE*12000u/c->config.baud_rate);
@@ -176,10 +251,11 @@ static uint32_t serial_next_wait(void) {
 static bool serial_wait(void *arg){(void)arg;(void)osThreadFlagsWait(1u,osFlagsWaitAny,ticks(serial_next_wait()));return true;}
 static void serial_worker(void *arg) {
  (void)arg;
- for(size_t i=1;i<SRNOS_SERIAL_PORT_COUNT;i++) {
+ for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++) {
   if(channels[i].configured){
    if(SRNOS_SerialBoardStart(&channels[i].config)){channels[i].error=true;channels[i].stats.last_error=SRNOS_SERIAL_IO;}
    else {channels[i].stats.hardware_ready=true;channels[i].stats.last_error=SRNOS_SERIAL_OK;}
+   channels[i].start_pending=false;
   }
  }
  const SRNOS_InternalLoop loop={serial_step,serial_wait,NULL,0,false};
@@ -188,16 +264,25 @@ static void serial_worker(void *arg) {
 SRNOS_SerialStatus SRNOS_SerialStart(void) {
  if(started)return SRNOS_SERIAL_FROZEN;
  if(!frozen||osKernelGetState()!=osKernelReady)return SRNOS_SERIAL_STATE;
- for(size_t i=1;i<SRNOS_SERIAL_PORT_COUNT;i++)if(channels[i].configured&&!channels[i].owner)return SRNOS_SERIAL_STATE;
+ for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++)if(channels[i].configured&&!channels[i].owner)return SRNOS_SERIAL_STATE;
  started=true; bool any=false;
  const osMutexAttr_t mutex={.name="SRNOS_Serial",.attr_bits=osMutexRecursive|osMutexPrioInherit};
- for(size_t i=1;i<SRNOS_SERIAL_PORT_COUNT;i++) {
+ for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++) {
   SRNOS_SerialChannel *c=&channels[i];if(!c->configured)continue;any=true;
   c->gate=osMutexNew(&mutex);c->tx_queue=osMessageQueueNew(SRNOS_SERIAL_TX_DEPTH,sizeof(SRNOS_SerialPacket),NULL);
   const osSemaphoreAttr_t rx_attr={.cb_mem=&c->rx_event_storage,.cb_size=sizeof(c->rx_event_storage)};
   const osSemaphoreAttr_t tx_attr={.cb_mem=&c->tx_event_storage,.cb_size=sizeof(c->tx_event_storage)};
   c->rx_event=osSemaphoreNew(1,0,&rx_attr);c->tx_event=osSemaphoreNew(1,0,&tx_attr);
   if(!c->gate||!c->tx_queue||!c->rx_event||!c->tx_event)return SRNOS_SERIAL_IO;
+ }
+ if(deferred.owner) {
+  any=true;
+  deferred.gate=osMutexNew(&mutex);
+  deferred.tx_queue=osMessageQueueNew(SRNOS_SERIAL_TX_DEPTH,sizeof(SRNOS_SerialPacket),NULL);
+  const osSemaphoreAttr_t rx_attr={.cb_mem=&deferred.rx_event_storage,.cb_size=sizeof(deferred.rx_event_storage)};
+  const osSemaphoreAttr_t tx_attr={.cb_mem=&deferred.tx_event_storage,.cb_size=sizeof(deferred.tx_event_storage)};
+  deferred.rx_event=osSemaphoreNew(1,0,&rx_attr);deferred.tx_event=osSemaphoreNew(1,0,&tx_attr);
+  if(!deferred.gate||!deferred.tx_queue||!deferred.rx_event||!deferred.tx_event)return SRNOS_SERIAL_IO;
  }
  if(any){const osThreadAttr_t attr={.name="SRNOS_Serial",.stack_size=SRNOS_SERIAL_WORKER_STACK_BYTES,.priority=osPriorityHigh7};
   worker=SRNOS_KernelThreadNew(serial_worker,NULL,&attr);if(!worker)return SRNOS_SERIAL_IO;}
@@ -206,6 +291,11 @@ SRNOS_SerialStatus SRNOS_SerialStart(void) {
 static SRNOS_SerialStatus lock(SRNOS_SerialChannel *c,uint32_t timeout) {
  if(!valid(c)||!started||!task_context())return SRNOS_SERIAL_STATE;
  return osMutexAcquire(c->gate,ticks(timeout))==osOK?SRNOS_SERIAL_OK:SRNOS_SERIAL_TIMEOUT;
+}
+SRNOS_SerialStatus SRNOS_SerialCancelPending(SRNOS_SerialChannel *c) {
+ SRNOS_SerialStatus status=lock(c,0);if(status)return status;
+ c->cancel_tx=true;(void)osThreadFlagsSet(worker,1u);
+ osMutexRelease(c->gate);return SRNOS_SERIAL_OK;
 }
 static size_t pop(SRNOS_SerialChannel *c,uint8_t *out,size_t n) {
  size_t i=0;uint32_t tail=__atomic_load_n(&c->rx_tail,__ATOMIC_RELAXED);

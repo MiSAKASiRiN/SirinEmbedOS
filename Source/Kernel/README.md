@@ -6,6 +6,12 @@ Kernel 在现有 FreeRTOS 10.6.2 / CMSIS-RTOS2 上管理线程生命周期、外
 
 ## 父项目从哪里开始
 
+CAN 板间链路通过 `SRNOS_CANLinkConfigure()` 在配置回调中一次性声明，独立于 `SystemConfig.can[]` 的物理速率配置。系统预检和 CAN 最终冻结前都检查链路独占与 FD+BRS 要求；配置字段不会因为声明链路而被隐式改写。最终冻结前按远程电机注册生成有界描述并预留 Router 可导出的空闲 Classic 1M 总线，调度后复用链路控制器原生 TX worker 完成一次性映射握手。远程 CAN Post、adapter poll、转发/回注入和最终硬件提交受 READY 门控；应用启动屏障不等待 Link READY，父应用应查询 `SRNOS_CANLinkGetStatus()` 后再提出使能等请求。配置冻结不等于通路就绪；故障清零后按冻结映射自动重连，主控消费者完成复位确认后才发送 ACTIVATE 并重新开放业务，不允许运行期换表。接口和片段见 [CAN](../IO/CAN/README.md#逻辑通道与板间链路声明)。
+
+远程 VT03 在 SerialConfigure 之后、CANLinkPrepare 之前绑定启动包资源。Router 只预留一个 deferred Serial endpoint，启动预算按一套 Serial 队列/同步资源及已有 InputIO 栈计入；调度后的首次合法映射选择一个空闲普通 UART，由 Serial worker 自动初始化 RX/TX，无运行期资源分配或换口。主控本地 `vt03_port`、远程 `vt03_router_port` 和 Router `vt03_export_enabled` 三者互斥，使用相同 Input/VideoLink 接口。CAN worker 只处理有界分片，协议解析及应用消息分发在 InputIO。[接口与冻结合同](../Services/RemoteControl/README.md#经-router-使用-vt03vt13)
+
+远程 INS 请求由 `SRNOS_INSConfigureRemote()` 在 MASTER 链路声明之后登记。Kernel 在 CANControllerPrepare 之后、CANLinkPrepare 之前准备 INS 流桥，将请求加入启动映射；原有本地 INSPrepare 仍在系统配置冻结之后执行。流桥不创建线程或使用 heap，运行期在现有 CAN TX worker 中传送完整快照；本地融合继续由 INS worker 执行。
+
 应用通常把回调及管理函数放在 `App/Tasks/`，在 `App/app_main.cpp` 实现 `SRNOS_ApplicationMain()`，在 `Config/` 的配置回调声明启动期选择。父项目持有业务参数、通信协议和控制算法，SDK 持有调度器和固定服务；不要再次启动内核，不把长期循环写进 ApplicationMain。
 
 运行期创建适合需要可管理句柄的业务线程：先创建同步对象/准备参数，再 Create，保存句柄，最后才启用生产者或通知来源。配置列表适合随启动创建的固定任务；两条路径共用同一个线程限额和对象池。两种方式均要求名称唯一，不能把同一描述既放入列表又手动 Create。
@@ -176,7 +182,7 @@ SRNOS_Result send_value(uint32_t value) {
 
 KernelGetResources 报告池容量、当前/峰值、池分配失败及对象创建资源失败次数、父项目线程数以及 heap_5 空闲/最低空闲；池中空闲并不等于可满足任意连续分配。SDK 静态登记表和可选循环统计累加器在调度前各分配一次，保守预算各 8 KiB；32 KiB 父项目池另计。SirinLink 启用时预留 9 KiB，包含 HostComm 3 KiB、HostCmd 2 KiB 及队列/TCB/TLS。SystemHeapBudget 包含这些预留和原有服务栈/队列/TCB/TLS，不代表运行期实测余量。其他业务分配仍应单独预留。
 
-`SRNOS_SystemHeapBudget(config)` 汇总各能力在资源定义旁维护的预算，固定启动装配保留 60 KiB 基础余量。Logging 按消息池、队列、线程栈和明确的控制块/分配余量计算，且不低于 16 KiB；RS485 同样保留其最低预留。FD 通道另按实际启用数量计入发送存储。预算精确化可能使超额组合更早返回 `SRNOS_SYSTEM_RESOURCE`，不会自动扩大 heap 或压缩服务容量。
+`SRNOS_SystemHeapBudget(config)` 汇总各能力在资源定义旁维护的预算，固定启动装配保留 60 KiB 基础余量。Logging 按消息池、队列、线程栈和明确的控制块/分配余量计算，且不低于 16 KiB；RS485 同样保留其最低预留。普通 FD 通道另按实际启用数量计入发送存储，被专用 Link 占用的通道跳过这块 heap 分配；Link 静态队列及远程 context 需另查 map。预算精确化可能使超额组合更早返回 `SRNOS_SYSTEM_RESOURCE`，不会自动扩大 heap 或压缩服务容量。
 
 该查询还包含当前已注册的 Input/Message 资源，注册前的估计不完整。SDK 在配置回调之后预检，并在绑定、注册完成后再次校验才冻结。静态 BSS、ITCM 与 DMA 区仍需独立检查 map；预算通过不等于当前空闲 heap 或板端可用性。
 
@@ -240,7 +246,7 @@ SystemConfig包含`storage.enabled`（默认true）、`storage.factory_identity_
 
 `SRNOS_SystemConfig.can[4]` 在 ApplicationConfigure/bind_channels 返回后校验、复制并与注册表一起冻结，均早于 `osKernelInitialize()`。四路分别选择 Classic 或 FD，默认全部 Classic 1 Mbit/s；FD 仲裁/数据速率/BRS 必须显式声明。注册类型和最终模式不一致会拒绝启动。现有 adapter 仅允许 Classic 1 Mbit/s，配置不进入可远程写入的业务参数表。公开接口与速率/帧合同见 [CAN](../IO/CAN/README.md#启动模式与-fd-接口)。
 
-原生模式选择复用每路RX/TX worker；CAN4合并为单个P1服务，总计七个CAN线程；父项目无需为 FD 新建驱动线程。FD 每路 32 个订阅及统计元数据静态保留；64 个待发槽和索引仅在该通道冻结为 FD 时，于内核 heap 初始化后一次分配并计入启动预算。全部 Classic 时不分配 FD 发送存储，运行期不扩容或重绑；软件存储不作为 DMA 缓冲，也不占用 Classic Router 的 ITCM 上下文。软件资源准备与冻结不等于设备就绪；原生在启动阶段应用冻结配置，CAN4 由 worker 完成模式握手，成功后才发布通知句柄。初始化失败保留失败状态，不把已退出任务句柄暴露给中断。
+原生模式选择复用每路RX/TX worker；CAN4合并为单个P1服务，总计七个CAN线程；父项目无需为 FD 新建驱动线程。普通 FD 每路 32 个订阅及统计元数据静态保留；64 个待发槽和索引仅在该通道冻结为 FD 且未被专用 Link 占用时，于内核 heap 初始化后一次分配并计入启动预算。Link 使用静态协议/队列状态并复用原生 TX worker，不额外创建线程；远程 context 使用最多三个普通 BSS 存储槽，容量与字节数按配置和目标 map 核对。全部 Classic 时不分配 FD 发送存储，运行期不扩容或重绑；软件存储不作为 DMA 缓冲，也不占用 Classic Router 的 ITCM 上下文。软件资源准备与冻结不等于设备就绪；原生在启动阶段应用冻结配置，CAN4 由 worker 完成模式握手，成功后才发布通知句柄。初始化失败保留失败状态，不把已退出任务句柄暴露给中断。
 
 ## 固定通信优先级
 
@@ -256,7 +262,7 @@ Kernel 在冻结配置后装配 Network worker，并将其启动开销计入 hea
 
 ## 输入与消息启动顺序
 
-Serial 配置后先准备 Message 传输与内置遥控来源，再调用 bind_channels 注册应用来源、消息订阅及通道路由；Input/Message 注册表随后冻结，SirinLinkPrepare 注册对应 EVENT handler。sirin_link_setup 位于通用注册表冻结之后。配置和注册阶段不使用 RTOS heap；osKernelInitialize 完成 heap_5 注册后，Input 快照/事件环、Message 队列及 UART parser 一次分配，且纳入 SystemHeapBudget。运行期不分配。只有启用物理遥控/消息 UART 时创建 InputIO（47、3072 B、相对1 ms等待），HostComm/Network 沿用既有线程。公共用法见 [Input](../Services/Input/README.md) 和 [Message](../Services/Message/README.md)。
+Serial 配置后先准备 Message 传输与内置遥控来源，再调用 bind_channels 注册应用来源、消息订阅及通道路由；Input/Message 注册表随后冻结，SirinLinkPrepare 注册对应 EVENT handler。sirin_link_setup 位于通用注册表冻结之后。配置和注册阶段不使用 RTOS heap；osKernelInitialize 完成 heap_5 注册后，Input 快照/事件环、Message 队列及 UART parser 一次分配，且纳入 SystemHeapBudget。运行期不分配。启用物理遥控/消息 UART 或远程 VT03 导入/导出时创建 InputIO（47、3072 B、相对1 ms等待），HostComm/Network 沿用既有线程。公共用法见 [Input](../Services/Input/README.md) 和 [Message](../Services/Message/README.md)。
 
 ## 图传启动配置
 

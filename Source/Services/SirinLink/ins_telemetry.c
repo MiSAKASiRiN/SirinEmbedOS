@@ -10,16 +10,31 @@ typedef struct {
     SRNOS_INSPhase phase;
 } item_t;
 typedef struct {
-    item_t *items;
+    SRNOS_INSAttitude attitude;
+    SRNOS_INSPhase phase;
+} SRNOS_INSTelemetryPose;
+typedef union {
+    SRNOS_INSTelemetryPose *poses;
+    SRNOS_MagneticSample *magnets;
+    SRNOS_PressureSample *pressures;
+} SRNOS_INSTelemetryStorage;
+typedef struct {
+    SRNOS_INSTelemetryStorage items;
     uint32_t capacity,head,tail,high_water,enqueued,overflow,sent,failed,discarded,last_sequence;
     uint16_t stream_id,record_bytes,period_us;
     bool enabled,seen;
 } stream_t;
-static item_t poses[64],magnets[16],pressures[8],batch[8];
+/* Ring depth is unchanged. Only attitude records carry fusion phase; magnetic
+ * and pressure records keep their own types instead of paying for the largest
+ * union member. The single HostComm consumer owns the shared batch. */
+static SRNOS_INSTelemetryPose poses[64];
+static SRNOS_MagneticSample magnets[16];
+static SRNOS_PressureSample pressures[8];
+static item_t batch[8];
 static stream_t streams[3]={
-    {.items=poses,.capacity=64,.stream_id=SRNOS_INS_STREAM_ATTITUDE,.record_bytes=108,.period_us=1000},
-    {.items=magnets,.capacity=16,.stream_id=SRNOS_INS_STREAM_MAGNETIC,.record_bytes=52,.period_us=10000},
-    {.items=pressures,.capacity=8,.stream_id=SRNOS_INS_STREAM_PRESSURE,.record_bytes=44,.period_us=62500}
+    {.items.poses=poses,.capacity=64,.stream_id=SRNOS_INS_STREAM_ATTITUDE,.record_bytes=108,.period_us=1000},
+    {.items.magnets=magnets,.capacity=16,.stream_id=SRNOS_INS_STREAM_MAGNETIC,.record_bytes=52,.period_us=10000},
+    {.items.pressures=pressures,.capacity=8,.stream_id=SRNOS_INS_STREAM_PRESSURE,.record_bytes=44,.period_us=62500}
 };
 static bool registered;
 static uint8_t encoded[432];
@@ -66,10 +81,12 @@ void SRNOS_INSTelemetryObserve(const SRNOS_INSSnapshot *s) {
         if(valid[i] && st->enabled && changed) {
             if(st->head-st->tail==st->capacity)++st->overflow;
             else {
-                item_t *item=&st->items[st->head%st->capacity];item->phase=s->status.phase;
-                if(i==0)item->value.attitude=s->attitude;
-                else if(i==1)item->value.magnetic=s->magnetic;
-                else item->value.pressure=s->pressure;
+                const uint32_t slot=st->head%st->capacity;
+                if(i==0) {
+                    st->items.poses[slot].attitude=s->attitude;
+                    st->items.poses[slot].phase=s->status.phase;
+                } else if(i==1)st->items.magnets[slot]=s->magnetic;
+                else st->items.pressures[slot]=s->pressure;
                 ++st->head;++st->enqueued;
                 if(st->head-st->tail>st->high_water)st->high_water=st->head-st->tail;
             }
@@ -91,15 +108,30 @@ static uint64_t timestamp(const stream_t *s,const item_t *item) {
 static uint32_t sequence(const stream_t *s,const item_t *item) {
     return s->stream_id==0x102?item->value.attitude.sequence:s->stream_id==0x103?item->value.magnetic.header.sequence:item->value.pressure.header.sequence;
 }
+/* Caller holds the same per-record critical section as the producer. */
+static uint64_t SRNOS_INSTelemetryOldestTime(const stream_t *s) {
+    const uint32_t slot=s->tail%s->capacity;
+    if(s->stream_id==SRNOS_INS_STREAM_ATTITUDE)return s->items.poses[slot].attitude.attitude_us;
+    if(s->stream_id==SRNOS_INS_STREAM_MAGNETIC)return s->items.magnets[slot].header.acquisition_end_us;
+    return s->items.pressures[slot].header.acquisition_end_us;
+}
+static void SRNOS_INSTelemetryCopyItem(const stream_t *s,uint32_t position,item_t *out) {
+    const uint32_t slot=position%s->capacity;
+    if(s->stream_id==SRNOS_INS_STREAM_ATTITUDE) {
+        out->value.attitude=s->items.poses[slot].attitude;
+        out->phase=s->items.poses[slot].phase;
+    } else if(s->stream_id==SRNOS_INS_STREAM_MAGNETIC)out->value.magnetic=s->items.magnets[slot];
+    else out->value.pressure=s->items.pressures[slot];
+}
 static void pump(void *user,uint32_t now_ms) {
     (void)now_ms;stream_t *s=user;uint64_t now=SRNOS_TimeGetUptimeUs();unsigned maximum=sizeof(encoded)/s->record_bytes;
     if(maximum>8)maximum=8;
     taskENTER_CRITICAL();unsigned count=s->head-s->tail;
-    if(!count||(count<maximum&&now-timestamp(s,&s->items[s->tail%s->capacity])<4000)){taskEXIT_CRITICAL();return;}
+    if(!count||(count<maximum&&now-SRNOS_INSTelemetryOldestTime(s)<4000)){taskEXIT_CRITICAL();return;}
     if(count>maximum)count=maximum;
     const uint32_t tail=s->tail;taskEXIT_CRITICAL();
     for(unsigned i=0;i<count;i++) {
-        taskENTER_CRITICAL();batch[i]=s->items[(tail+i)%s->capacity];taskEXIT_CRITICAL();
+        taskENTER_CRITICAL();SRNOS_INSTelemetryCopyItem(s,tail+i,&batch[i]);taskEXIT_CRITICAL();
     }
     bool ok=true;
     for(unsigned i=0;i<count;i++) {

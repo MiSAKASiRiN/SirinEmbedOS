@@ -10,7 +10,7 @@
 #include "SirinEmbedOS/Devices/CANFrame.h"
 
 namespace SRNOS::Devices {
-
+namespace Detail { struct LK8016ECanAdapter; }
 
 /**
  * @brief Snapshot of LK8016E feedback (MG series).
@@ -134,6 +134,7 @@ public:
   void commitPendingTx(uint8_t cmd_token) const;
 
 private:
+  friend struct Detail::LK8016ECanAdapter;
   static inline int16_t clamp_iq_raw(int32_t v) {
     if (v > 2048) v = 2048;
     if (v < -2048) v = -2048;

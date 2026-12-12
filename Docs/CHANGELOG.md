@@ -4,6 +4,21 @@
 
 ## Unreleased
 
+- 2026-12-01：远程 VT 双向主机回归、两父 Debug、Minimal Debug/Release 与186项公共头检查通过；双 H723 混合负载验证约71Hz输入、40Hz双向消息、500HzINS和零电机指令。首批拒收竞态修为 Master 消费者全部ACK后才发ACTIVATE，修正版累计5344 RC、2992下行消息及3054反向UART完成对齐；串口观测首包盲点、故障期旧会话丢弃、UART9冻结拒绝换口与重启后UART8映射，以及内存/带宽口径见根CHANGELOG。真实VT未接线。最终正式固件恢复UART9；退出调试后的主控INS累计2次流丢弃、原因未定，最后15s同连接复查无新增，不能泛化为全程零丢。
+
+- 2026-12-01：同步 Link v4 与 VT03/VT13 双向启动映射、deferred UART 激活、冻结重连、现有 Input/VideoLink 用法、故障撤权及有界分片合同。明确 READY、UART ready 和接收机在线是不同状态；双板协议验证不代替真实接收机电气验收。
+
+- 2026-12-01：初始化指南补充父项目统一覆盖 heap 的 76 KiB DTCM + 116 KiB D1 示例，SDK 默认值与总 192 KiB 容量保持；说明 MSP 前间隙、静态尾部余量、保留 heap 与运行期空闲的区别。Serial NONE 五槽化及 INS 遥测按实际类型存储保持真实端口/队列容量，父项目 IMU 功能与测试观测独立，关闭观测不关闭远程业务。
+- 2026-12-01：按实际 Debug ELF/map 区分 SDK 优化、heap 调配和父项目观测存储：最终 Router/主控 D1 余 23072/23008 B、ITCM 余 10112/10080 B，两板 DTCM MSP 前间隙 3488 B、D2 余 17472 B，MSP 8 KiB 不变。四份父项目观测 ON/OFF Debug、Minimal Debug/Release、184 个公共头、FDCAN 启动/runtime 及 Serial/INS 遥测主机回归通过；双板 ON/OFF 的约 500 Hz 姿态转发、USB 五流与零电机指令验证通过，OFF 的 Router CPU 暂停后失效门控、新会话恢复及 RESET 确认完成实测。运行期 heap 当前/历史最小空闲与基线一致；暂停注入时 Router CAN1/CAN2 硬件 RX lost 各累计 1。此前稳定窗口流丢弃为 0，调试连接释放后的主控末快照累计 1 次流丢弃，原因未定，约 64 s 复查未继续增长；不据稳定窗口宣称整轮零丢弃或零硬件丢帧。最终两板持续 READY/VALID、零指令与零转速，调试进程退出并释放探针；本轮未测栈。准确收益、测量口径及未验边界见[根变更记录](../CHANGELOG.md)，原始材料不随源码分发。
+
+- 2026-12-01：补全 v3 INS 启动订阅、来源 getter、完整 104 B 双帧映射、时钟/epoch/失效合同和按 DLC 统计的总线占用公式；本地原始快照语义保持。实际构建、内存与双板验证范围见根 CHANGELOG。
+
+- 2026-12-01：按协议 v2 与当前 runtime 更新 FDCAN Router、CAN、初始化及开发指南：业务/STOP 合计 64 条，50 ms 固定映射重连、新 attempt/generation、八消费者独立 reset ACK 与 business_ready；区分软丢弃/反馈基线重建和事件/心跳/周期指令租约故障。修正 remote 默认为 32 route、16 one-shot，旧 v1 字节数不作为当前预算。
+- 2026-12-01：补充静态停止动作及硬件在途边界、Link/原生下游 250 ms 恢复重试与 HAL ERROR 限制、低速软件时钟估计和 trace 的观测边界。33 个 runtime、36 个 core、三组本地差分、31 项父工程、184 项公共头检查与 Minimal Debug/Release、两父固件编译通过；双 H723 CAN1 1M/5M、Router CAN2 GM6020 ID3 最终烧录回读、短时运动、主控 CPU 暂停后的停止/新会话重连及消费者确认完成实测。时延估计与最终 RAM 水位见[根变更记录](../CHANGELOG.md)及 [CAN 记录](../Source/IO/CAN/CHANGELOG.md)，不视为线级测时或最坏栈证明；DM/LK、CAN4、物理断线/bus-off、混合负载仍待板验。下列 v1 记录保留原历史范围。
+- 2026-12-01：将 FDCAN Router 文档更新为已实现的启动描述、映射冻结、握手与 CAN 转发 v1；说明 READY 传输门控与电机对象缓存的区别、四条聚合格式、事件软件接纳、毫秒时效和锁存故障。同步配置、开发、Kernel 与 CAN 指南的预算/接入合同；微秒窗口、完整带宽准入和输入桥接仍标为后续能力。
+- 2026-12-01：CAN 指南增加真实 `Channel.h`/`Link.h` API 与主控 CAN2 接 Router CAN1 的配置片段；初始化指南补充声明顺序，FDCAN Router 设计标记第一阶段完成并明确当前仍无远程握手/转发。实现、编译和主机回归范围见 [CAN 记录](../Source/IO/CAN/CHANGELOG.md)，未将候选线格式或聚合窗口写成已实现能力。
+- 2026-11-30：新增 [FDCAN Router 设计](FDCANRouter.md)，记录双侧独立选择 CAN1/2/3 专用链路、remote 编号与 Router 物理编号一致、CAN4 保留下游转发、启动自适应分配后冻结，以及同电机每包至多一份反馈的实时聚合目标。按当前 CAN backend、适配器、Kernel 冻结与 Input/INS 接口整理实现步骤，线格式和微秒窗口仍为候选；未新增运行能力。
+- 2026-11-30：本次仅修改设计、导航与变更记录，检查仓内文件链接及差异格式；未修改公共 API、生成边界、线程调度或内存布局，未进行固件构建、烧录或新增板测。
 - 2026-11-18：重排首页与 QuickStart，新增初始化配置指南、固定周期任务的单文件注册示例和 VT03/VT13 读取示例。补全模块导航，按实现修正 CAN FD 示例装配、图传消息路由和主机参数工具说明。
 - 2026-11-18：使用 ST Arm Clang 在临时目录按文档构建 SDK Minimal Debug、QuickStart 父工程、接入配置指南后的父工程和各公开示例，核对 ELF/map；CAN FD 默认接收和可选单帧发送两种配置均已链接。公开文档中的仓内链接、锚点及含头文件的 C11/C++17 片段已检查。主机验证固定任务的追加、容量拒绝和单轮回调；此次未烧录或运行实板。
 

@@ -50,6 +50,7 @@ set(SRNOS_SERVICES_SOURCES
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_core.c"
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_service.c"
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_snapshot.c"
+  "${CMAKE_CURRENT_LIST_DIR}/INS/ins_link.c"
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_heater.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/ins_telemetry.c"
   "${CMAKE_CURRENT_LIST_DIR}/Logging/Log.c"

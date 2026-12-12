@@ -5,10 +5,12 @@
 #include "IO/RS485/rs485_internal.h"
 #include "IO/Ethernet/ethernet_internal.h"
 #include "IO/CAN/FD/can_fd_internal.h"
+#include "IO/CAN/can_channel_internal.h"
 #include "Services/Input/input_internal.h"
 #include "Services/Message/message_internal.h"
 #include "Services/Blackbox/blackbox_internal.h"
 #include "Services/RemoteControl/remote_internal.h"
+#include "Services/RemoteControl/vt03_link_internal.h"
 #include "Services/Referee/referee_internal.h"
 #include "Services/Logging/logging_internal.h"
 #include "Services/VideoLink/video_link_internal.h"
@@ -71,9 +73,10 @@ uint32_t SRNOS_SystemHeapBudget(const SRNOS_SystemConfig *c)
     bytes += SRNOS_SystemMonitorHeapBudget(c->system_monitor_enabled);
     bytes += SRNOS_NetworkHeapBudget(&c->network);
     bytes += SRNOS_EthernetHeapBudget(c->ethernet.enabled);
-    bytes += SRNOS_SerialHeapBudget(c->serial_count);
+    bytes += SRNOS_SerialHeapBudget(c->serial_count+(c->remote.vt03_export_enabled?1u:0u));
     bytes += SRNOS_RemoteControlHeapBudget(c->remote.dr16_port || c->remote.vt03_port ||
-        c->remote.wbus_port || c->remote.vt02_port || c->messages.uart_port);
+        c->remote.wbus_port || c->remote.vt02_port || c->messages.uart_port ||
+        c->remote.vt03_router_port || c->remote.vt03_export_enabled);
     bytes += SRNOS_RefereeHeapBudget(c->referee_port != SRNOS_SERIAL_NONE);
     bool rs485_configured = false;
     for (size_t i=0; i<c->serial_count; ++i)
@@ -118,7 +121,17 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
         !c->remote.offline_ms || c->remote.offline_ms > 60000 ||
         (c->remote.sirinrmt_transports & ~15u) ||
         !SRNOS_BlackboxConfigValid(&c->blackbox)) return SRNOS_SYSTEM_INVALID;
-    if(c->remote.video_link_enabled&&!c->remote.vt03_port)return SRNOS_SYSTEM_INVALID;
+    if (!SRNOS_CANLinkControllersValid(c->can)) return SRNOS_SYSTEM_CONFLICT;
+    if(!SRNOS_VT03LinkConfigValid(&c->remote) || (c->remote.video_link_enabled&&!c->remote.vt03_port&&
+       !c->remote.vt03_router_port&&!c->remote.vt03_export_enabled))return SRNOS_SYSTEM_INVALID;
+    if(c->remote.vt03_export_enabled) {
+        uint8_t available=0x1bu; /* USART1/6, UART8/9; UART7 is fixed RS485. */
+        for(size_t i=0;i<c->serial_count;++i) {
+            const SRNOS_SerialPortId port=c->serial[i].port;
+            if(port>SRNOS_SERIAL_NONE && port<SRNOS_SERIAL_PORT_COUNT)available&=(uint8_t)~(1u<<((unsigned)port-1u));
+        }
+        if(!available)return SRNOS_SYSTEM_CONFLICT;
+    }
     if((c->messages.host_enabled&&!c->sirin_link_enabled)||
        (c->messages.udp_port&&!c->network.enabled)||
        ((c->remote.sirinrmt_transports&SRNOS_MESSAGE_HOST)&&!c->messages.host_enabled)||
@@ -158,7 +171,7 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
         !SRNOS_SystemSerialRoleValid(c, c->referee_port, SRNOS_RefereeSerialConfigValid)) return SRNOS_SYSTEM_INVALID;
     if (c->logging_enabled && (c->log_backends & SRNOS_LOG_BACKEND_UART) &&
         !SRNOS_SystemSerialRoleValid(c, c->log_port, SRNOS_LoggingSerialConfigValid)) return SRNOS_SYSTEM_INVALID;
-    if (c->remote.video_link_enabled &&
+    if (c->remote.video_link_enabled && c->remote.vt03_port &&
         !SRNOS_VideoLinkSerialConfigValid(SRNOS_SystemSerialConfig(c, c->remote.vt03_port))) return SRNOS_SYSTEM_INVALID;
     if(c->thread_count>SRNOS_APP_THREAD_LIMIT)return SRNOS_SYSTEM_RESOURCE;
     uint64_t app_storage=0;

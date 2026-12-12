@@ -12,6 +12,10 @@
 
 ## Unreleased
 
+- 2026-12-01 双板验证：500 Hz 完整姿态与 500 Hz 零电机指令/约 1 kHz 反馈并行，26.889 s 及重连后 40.736 s 窗口有效读取 100%、流丢弃/错误/半包超时为零；同会话八个 token 的 CRC 一致。Router 暂停使主控失效，自动重连后代理 epoch 更新并恢复。实际内存、软件时间及占线模型的边界见根 CHANGELOG 的 v3 记录。
+
+- 2026-12-01：新增启动期 `SRNOS_INSConfigureRemote`、`SRNOS_INSGetAttitudeFrom` 和接收端 RemoteStatus。Router 原子捕获本地 Attitude 与 phase，以固定 104 B 格式无损转发；主控保留源字段与 CRC、换算时间并生成代理 epoch，断链/未同步/过期清 VALID；相同 source sequence 的失效仍传播。本地 getter、融合、坐标、温控及 1 ms worker 保持，无新增线程或 heap，桥自身静态字段合计 213 B（未计链接对齐和 Link 传输层）。主机 C11 ASan/UBSan 覆盖 10000 组逐位往返、配置冻结、有效性撤销、会话/epoch、时间偏移/回绕/未来钳制/过期及本地 getter 基线；固件构建与双板时序另行验证。
+
 - 2026-10-10：校准模型v2新增陀螺对角比例，兼容v1 48字节存量，v2保存60字节；原始Sensors不变，INS校正后再旋转坐标。v1/v2持久化、INS应用、静态校准回归及固件构建通过；转台新多姿态实机校准精度未验证。
 
 - 2026-10-03：INS 随双 IMU 统一 P0 / Realtime（48），与 CAN1/2/3 同级；融合、温控、1 ms 周期和栈保持。主机回归与固件构建验证，实际混合负载待验。

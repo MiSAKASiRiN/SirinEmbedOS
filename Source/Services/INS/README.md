@@ -12,6 +12,7 @@ SirinEmbedOS 固定板载惯性服务：统一坐标，使用 BMI088 与 LSM6DS3
 | `ins_heater.cpp` | 温度反馈选择、PI、温稳与过温保护状态 |
 | `ins_service.c` | P0 / Realtime（48）、3 KiB、1 ms worker，读取采样快照、执行温控、发布结果 |
 | `ins_snapshot.c` | 多任务一致复制、有效性检查与复制耗时统计 |
+| `ins_link.c` | FDCAN Router 融合姿态的固定 104 B 编解码、启动请求与主控缓存；沿用 CAN Link worker |
 | `ins_internal.h` | 模块内部状态及接线，业务代码不包含此头 |
 
 公共 API 位于 [INS.h](../../../Include/SirinEmbedOS/Services/INS.h)。固定器件旋转由 [Board glue](../../../Board/Support/Devices/sensor_frames.c) 实现；驱动与 SPI/I²C 所有权仍在 Devices/IO，遥测编码位于 [ins_telemetry.c](../SirinLink/ins_telemetry.c)。INS 不操作总线，不在周期循环内分配内存或等待 USB。
@@ -52,6 +53,34 @@ void control_cycle(void)
 - `SRNOS_INSGetStatus()`：包含初始化阶段、健康、温控和运行计数。
 
 三个 getter 限任务上下文，返回值只表示输出指针有效；姿态可用性检查 `SRNOS_INS_VALID`。多个任务可独立读取，不消费数据、不共享可变指针。失效时保留旧数值及时间、清有效位，不能只凭非零四元数判断已就绪。
+
+## FDCAN Router 姿态
+
+主控在启动配置中先声明 `SRNOS_CAN_LINK_MASTER`，再调用 `SRNOS_INSConfigureRemote()`。Router 使用其本地 INS；启用融合后由 Link 宣告可用。启动描述和握手成功、业务 READY 后才转发。以下为集成片段，CAN 控制器 FD+BRS 配置仍按 [CAN Link 合同](../../../Docs/FDCANRouter.md) 完成：
+
+```c
+/* ApplicationConfigure / bind_channels 中，在 Link Configure 成功后调用。 */
+bool configure_remote_imu(void)
+{
+    const SRNOS_INSRemoteConfig config = { .period_ms = 2, .max_age_ms = 5 };
+    return SRNOS_INSConfigureRemote(&config);
+}
+
+void remote_imu_cycle(void)
+{
+    SRNOS_INSAttitude a;
+    if (!SRNOS_INSGetAttitudeFrom(SRNOS_INS_SOURCE_ROUTER, &a) ||
+        !(a.flags & SRNOS_INS_VALID))
+        return; /* 应用在这里执行失效策略，不能继续沿用上次的有效判断。 */
+    /* 与本地相同：使用 quaternion / gyro，并独立跟踪 epoch、sequence。 */
+}
+```
+
+请求周期允许 1～10 ms，最大年龄允许 `period_ms`～50 ms；配置冻结前相同请求可重复，改变请求或冻结后注册会失败。`SRNOS_INS_SOURCE_LOCAL` 与原 `SRNOS_INSGetAttitude()` 完全一致；原 Snapshot/Status 始终是本地传感器、融合与温控。远端只提供完整 `SRNOS_INSAttitude` 和 `SRNOS_INSRemoteStatus`，不拼造原始传感器快照。
+
+远端姿态保留 Router 的坐标、单位、float32 精度和源 sequence，主控不会重复施加安装旋转。`attitude_us/published_us` 是链路时钟同步后估计的主控 TimeUs 时间；未同步、时间异常或年龄超限均清 VALID。轻微未来估计只在链路报告的不确定度内、且不超过 max_age 预算时钳制到接收时间，原始 Router 64 位时间、时钟不确定度与钳制次数可从 RemoteStatus 读取。epoch 是主控代理 epoch，链路新 session 或源 epoch 改变都会递增。应用必须每次检查 VALID，不能因 sequence 未变就跳过失效处理。
+
+每个记录无损编码为 104 B，拆为两个 64 B FD 帧，完整组装后才原子更新缓存。正常周期只取最新一致姿态；不会积压旧姿态追赶，也不会因源 sequence 没变而忽略失效状态。断链立即撤销缓存有效性，重新握手及同步后恢复。RemoteStatus 的 `packet_crc` 是转换时间/epoch 前的原始记录 CRC，可与同一传输 token 的 Link StreamStatus 比较。INS 桥无新增线程、heap 或逐样本队列；静态存储约 0.22 KiB，不含 Link 自己的传输状态，完整固件预算以最终 map 为准。
 
 ## 坐标与单位
 

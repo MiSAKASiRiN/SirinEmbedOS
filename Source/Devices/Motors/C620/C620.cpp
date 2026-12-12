@@ -9,6 +9,35 @@
 
 namespace SRNOS::Devices {
 
+struct Detail::DJI_C620CanAdapter {
+    static void reset(void* obj) {
+        if (!obj) return;
+        auto& motor = *static_cast<DJI_C620*>(obj);
+        const StateGuard guard;
+        motor.give_cmd_raw_.store(0, std::memory_order_relaxed);
+        motor.dbg_cmd_shadow_ = 0;
+        motor.state_ = {};
+        motor.transport_baseline_invalid_ = true;
+    }
+    static void gap(void* obj) {
+        if (!obj) return;
+        auto& motor = *static_cast<DJI_C620*>(obj);
+        const StateGuard guard;
+        motor.state_.online = false;
+        motor.transport_baseline_invalid_ = true;
+    }
+    static bool stop(void* obj, SRNOS_CANFrame* out) {
+        if (!obj || !out) return false;
+        const auto& motor = *static_cast<const DJI_C620*>(obj);
+        SRNOS_CANFrame frame{};
+        frame.id = motor.group_id_;
+        frame.dlc = 8u;
+        *out = frame;
+        return true;
+    }
+};
+
+
 // ---- 映射规则（型号绑定单一事实来源）----
 static inline uint32_t c620_map_rx_id(uint8_t motor_id) {
     return 0x200u + motor_id; // 反馈 0x201..0x208
@@ -55,9 +84,10 @@ void DJI_C620::onRxFeedback(const CANFrame& f, uint32_t now_ms) {
     next.online = true;
 
     const Detail::StateGuard guard;
-    next.prev_angle_raw = state_.mech_angle_raw;
-    next.prev_speed_raw = state_.speed_raw;
-    next.prev_iq_raw = state_.iq_raw;
+    next.prev_angle_raw = transport_baseline_invalid_ ? next.mech_angle_raw : state_.mech_angle_raw;
+    next.prev_speed_raw = transport_baseline_invalid_ ? next.speed_raw : state_.speed_raw;
+    next.prev_iq_raw = transport_baseline_invalid_ ? next.iq_raw : state_.iq_raw;
+    transport_baseline_invalid_ = false;
     state_ = next;
 }
 
@@ -191,6 +221,26 @@ void c620_tick(void* obj, uint32_t now_ms) {
     static_cast<DJI_C620*>(obj)->tick(now_ms);
 }
 
+bool c620_describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
+    if (!obj || !out || index > 1u) return false;
+    const auto* motor = static_cast<const DJI_C620*>(obj);
+    SRNOS_CANRouteDescriptor route{};
+    route.length = 8u;
+    route.group_slot = SRNOS_CAN_ROUTE_RAW_SLOT;
+    route.delivery = SRNOS_CAN_ROUTE_PERIODIC;
+    if (index == 0u) {
+        route.id = motor->rxId();
+        route.period_ms = 1u;
+        route.direction = SRNOS_CAN_ROUTE_RX;
+    } else {
+        route.id = motor->groupId();
+        route.direction = SRNOS_CAN_ROUTE_TX;
+        route.group_slot = static_cast<uint8_t>((motor->motorId() - 1u) % 4u);
+    }
+    *out = route;
+    return true;
+}
+
 const SRNOS_CANAdapterOps s_c620_can_ops = {
     c620_rx_filter_count,
     c620_rx_filter_at,
@@ -198,6 +248,10 @@ const SRNOS_CANAdapterOps s_c620_can_ops = {
     c620_poll_tx,
     nullptr,
     c620_tick,
+    c620_describe,
+    Detail::DJI_C620CanAdapter::reset,
+    Detail::DJI_C620CanAdapter::gap,
+    Detail::DJI_C620CanAdapter::stop,
 };
 } // namespace
 

@@ -7,6 +7,7 @@
 | 任务 | 指南与示例 |
 |---|---|
 | **接 VT03/VT13，读取摇杆、档位、键鼠** | [VT03 接入与快照](../Source/Services/RemoteControl/README.md#vt03vt13-接入) · [UART9 只接收示例](../Examples/PrototypeBindings/README.md) |
+| 将 Router 的 VT03/VT13 双向映射到主控 | [远程 VT03/VT13](../Source/Services/RemoteControl/README.md#经-router-使用-vt03vt13) · [FDCAN Router](FDCANRouter.md) |
 | 在 VT03 上双向收发自定义数据或回传遥测 | [VideoLink 配置与线格式](../Source/Services/VideoLink/README.md) · [InputMessages 完整示例](../Examples/InputMessages/README.md) |
 | 接 DR16、WFLY W.Bus 或 VT02/VT12 | [各来源的通道与按键](../Source/Services/RemoteControl/README.md) · [W.Bus 校准](../Source/Services/RemoteControl/WBus/README.md) · [VT02/VT12 专题](VT02VT12.md) · [VT02/VT12 示例](../Examples/VT02VT12/README.md) |
 | 接入裁判系统、普通 UART、RS485 和 H12H | [裁判系统](../Source/Services/Referee/README.md) · [Serial](../Source/IO/Serial/README.md) · [RS485 / Modbus](../Source/IO/RS485/README.md) · [H12H](../Source/Devices/H12H/README.md) |
@@ -19,6 +20,7 @@
 | 任务 | 指南与示例 |
 |---|---|
 | 接电机、注册 CAN 回调或使用 CAN FD | [CAN 路由](../Source/IO/CAN/README.md) · [电机型号与 C620](../Source/Devices/Motors/README.md) · [CAN FD 示例](../Examples/CANFD/README.md) · [外置 MCP2518FD](../Source/Devices/MCP2518FD/README.md) |
+| 使用双板 FDCAN Router 与远程 CAN 电机 | [启动映射、握手、READY 与协议合同](FDCANRouter.md)（输入桥接与微秒聚合仍待实现） |
 | 接入其他外部设备 | [超级电容](../Source/Devices/Supercapacitor/README.md) · [导航与视觉 CAN](../Source/Devices/NaviVision/README.md) · [TL42R](../Source/Devices/TL42R/README.md) |
 | 访问 SPI/I²C 或读取板载传感器 | [SPI](../Source/IO/SPI/README.md) · [I²C](../Source/IO/I2C/README.md) · [传感器与时序](Sensors.md) · [采样 API](../Source/Devices/Sensors/README.md) |
 | 读取姿态、温控和校准状态 | [INS 接入](INS.md) · [IMU 算法](../Source/Devices/IMU/README.md) · [INS 服务](../Source/Services/INS/README.md) |

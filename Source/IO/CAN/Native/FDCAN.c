@@ -87,11 +87,27 @@ static void recovery_failed(uint8_t bus,uint32_t now)
     ++SRNOS_FDCANDiagnostics[bus-1u].recovery_errors;
     if(r->attempts>=3u) {
         ++SRNOS_FDCANDiagnostics[bus-1u].recovery_faults;
+        r->deadline_ms=now+250u;
         recovery_state(bus,SRNOS_FDCAN_RECOVERY_FAULT);
     } else {
         r->deadline_ms=now+100u;
         recovery_state(bus,SRNOS_FDCAN_RECOVERY_BACKOFF);
     }
+}
+bool SRNOS_FDCANRetryRecovery(uint8_t bus,uint32_t now)
+{
+    /* Link runtime may re-arm its controller and frozen downstream resources.
+     * The caller owns that scope; ordinary CAN workers never invoke this API.
+     * Never retry failed startup configuration or alter its timing. */
+    if(bus<1u || bus>SRNOS_FDCAN_BUS_COUNT ||
+       !__atomic_load_n(&s_config_applied[bus-1u],__ATOMIC_ACQUIRE)) return false;
+    recovery_t *r=&s_recovery[bus-1u];
+    if(__atomic_load_n(&r->state,__ATOMIC_ACQUIRE)!=SRNOS_FDCAN_RECOVERY_FAULT ||
+       !reached(now,r->deadline_ms)) return false;
+    r->attempts=0u;
+    r->deadline_ms=now;
+    recovery_state(bus,SRNOS_FDCAN_RECOVERY_BACKOFF);
+    return true;
 }
 uint32_t SRNOS_FDCANNextServiceWait(uint8_t bus,uint32_t now)
 {
@@ -262,6 +278,17 @@ void SRNOS_FDCANStop(uint8_t bus) {
     FDCAN_HandleTypeDef* h = _handle(bus);
     if (!h) return;
     (void)HAL_FDCAN_Stop(h);
+}
+
+void SRNOS_FDCANAbortPending(uint8_t bus) {
+    FDCAN_HandleTypeDef *h = _handle(bus);
+    if (h && h->Instance->TXBRP) (void)HAL_FDCAN_AbortTxRequest(h, h->Instance->TXBRP);
+}
+
+bool SRNOS_FDCANHasPending(uint8_t bus) {
+    if (bus < 1u || bus > SRNOS_FDCAN_BUS_COUNT) return false;
+    FDCAN_HandleTypeDef *h = _handle(bus);
+    return h && h->Instance && h->Instance->TXBRP != 0u;
 }
 
 /* ==== Public: TX (non-blocking) ==== */
@@ -533,6 +560,48 @@ bool SRNOS_FDCANTxPushExt(uint8_t bus, uint32_t ext_id, const uint8_t* data, uin
     tx.MessageMarker       = 0;
 
     return SRNOS_FDCANTryTx(bus, &tx, data);
+}
+
+static bool SRNOS_FDCANProbeTokenValid(const FDCAN_HandleTypeDef *h, uint32_t token)
+{
+    if (!h || !token || (token & (token - 1u))) return false;
+    const uint32_t count = h->Init.TxBuffersNbr + h->Init.TxFifoQueueElmtsNbr;
+    return count && count <= 32u && (count == 32u || token < (UINT32_C(1) << count));
+}
+
+bool SRNOS_FDCANTryTxProbe(uint8_t bus, const SRNOS_CANFrame *frame, uint32_t *token)
+{
+    if (!token) return false;
+    *token = 0u;
+    if (bus < 1u || bus > SRNOS_FDCAN_BUS_COUNT || !frame || frame->dlc > 8u ||
+        (frame->flags & ~SRNOS_CAN_FRAME_FLAG_EXT) ||
+        frame->id > ((frame->flags & SRNOS_CAN_FRAME_FLAG_EXT) ? 0x1fffffffu : 0x7ffu) ||
+        !SRNOS_CANControllerIsClassic(bus) || !SRNOS_FDCANIsReady(bus) || SRNOS_FDCANHasPending(bus))
+        return false;
+    const bool accepted = (frame->flags & SRNOS_CAN_FRAME_FLAG_EXT) ?
+        SRNOS_FDCANTxPushExt(bus, frame->id, frame->data, frame->dlc) :
+        SRNOS_FDCANTxPush(bus, (uint16_t)frame->id, frame->data, frame->dlc);
+    if (!accepted) return false;
+    FDCAN_HandleTypeDef *h = _handle(bus);
+    const uint32_t submitted = HAL_FDCAN_GetLatestTxFifoQRequestBuffer(h);
+    if (!SRNOS_FDCANProbeTokenValid(h, submitted)) {
+        /* HAL guarantees this mask after admission. Keep an unexpected HAL
+         * result closed; a cancellation request still needs confirmation. */
+        SRNOS_FDCANAbortPending(bus);
+        return false;
+    }
+    *token = submitted;
+    return true;
+}
+
+bool SRNOS_FDCANProbeCompleted(uint8_t bus, uint32_t token)
+{
+    if (bus < 1u || bus > SRNOS_FDCAN_BUS_COUNT) return false;
+    const FDCAN_HandleTypeDef *h = _handle(bus);
+    if (!h || !h->Instance || !SRNOS_FDCANProbeTokenValid(h, token)) return false;
+    /* A new TXBAR request clears its TXBTO bit. The caller must prevent slot
+     * reuse; clearing TXBRP by cancellation does not set TXBTO on failure. */
+    return !(h->Instance->TXBRP & token) && (h->Instance->TXBTO & token);
 }
 
 bool SRNOS_FDCANTxPushFD(uint8_t bus, const SRNOS_CANFDFrame *frame)

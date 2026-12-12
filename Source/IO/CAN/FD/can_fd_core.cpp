@@ -1,6 +1,7 @@
 #include "SirinEmbedOS/Kernel/Thread.h"
 #include "can_fd_internal.h"
 #include "IO/CAN/can_controller_internal.h"
+#include "IO/CAN/can_channel_internal.h"
 #include "FreeRTOS.h"
 #include "cmsis_os2.h"
 #include "stm32h7xx_hal.h"
@@ -157,7 +158,7 @@ extern "C" size_t SRNOS_CANFDCoreHeapBudget(const SRNOS_CANControllerConfig conf
     if (!configs) return 0;
     size_t bytes = 0;
     for (unsigned i = 0; i < SRNOS_CAN_CONTROLLER_COUNT; ++i)
-        if (configs[i].mode == SRNOS_CAN_MODE_FD) bytes += tx_allocation_budget;
+        if (configs[i].mode == SRNOS_CAN_MODE_FD && !SRNOS_CANChannelIsLink((uint8_t)(i+1u))) bytes += tx_allocation_budget;
     return bytes;
 }
 extern "C" bool SRNOS_CANFDCorePrepareResources(void) {
@@ -165,7 +166,7 @@ extern "C" bool SRNOS_CANFDCorePrepareResources(void) {
     if (!frozen || __get_IPSR() || osKernelGetState() != osKernelReady) return false;
     TxStorage *allocated[SRNOS_CAN_CONTROLLER_COUNT]{};
     for (unsigned channel = 1; channel <= SRNOS_CAN_CONTROLLER_COUNT; ++channel) {
-        if (!SRNOS_CANControllerIsFD(channel)) continue;
+        if (!SRNOS_CANControllerIsFD(channel) || SRNOS_CANChannelIsLink(channel)) continue;
         /* The malloc-failed hook does not return. Check each allocation while
          * startup is single-threaded and ISR allocation is forbidden, so an
          * insufficient block can release this attempt before startup asserts.
@@ -198,6 +199,7 @@ extern "C" void SRNOS_CANFDCoreSetBackend(SRNOS_CANChannel channel, const SRNOS_
 extern "C" SRNOS_CANFDResult SRNOS_CANFDSubscribeRaw(SRNOS_CANChannel channel,
     SRNOS_CANRxFilter filter, SRNOS_CANFDRxHandler callback, void *user) {
     if (frozen) return SRNOS_CANFD_FROZEN;
+    if (SRNOS_CANChannelIsLink(channel)) return SRNOS_CANFD_RESERVED;
     auto *context = context_of(channel);
     if (!context || !callback || !filter_valid(filter) || __get_IPSR()) return SRNOS_CANFD_INVALID;
     Guard guard;
@@ -232,6 +234,7 @@ extern "C" SRNOS_CANFDResult SRNOS_CANFDUnsubscribeRaw(SRNOS_CANChannel channel,
 }
 extern "C" SRNOS_CANFDResult SRNOS_CANFDPostOneshot(SRNOS_CANChannel channel,
     const SRNOS_CANFDFrame *frame, uint8_t priority, uint32_t ttl_ms) {
+    if (SRNOS_CANChannelIsLink(channel)) return SRNOS_CANFD_RESERVED;
     auto *context = context_of(channel);
     if (!context || !frame || !task_context() || !frozen || !resources_ready ||
         ttl_ms > INT32_MAX || !frame_valid(*frame, true)) return SRNOS_CANFD_INVALID;

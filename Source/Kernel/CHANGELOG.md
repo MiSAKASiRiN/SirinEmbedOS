@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased — 2026-12-01 远程 VT03 启动资源
+
+- 系统配置增加远程 VT03 导入/导出声明，预检角色、协议格式、串口候选和互斥；首次握手只激活已经预留的 Serial 资源，后续映射冻结。启动预算按实际导出端点和 InputIO 计入，不增加新的 SDK worker 类型、栈尺寸或优先级。
+- SDK Minimal Debug/Release 和两父工程 Debug 编译通过；默认本地行为与远程路径主机回归通过。静态及运行期预算、双板验证范围见根变更记录。
+
+## Unreleased — 2026-12-01 远程 INS 启动接入
+
+- 在 CAN Link manifest 生成前绑定 INS 不透明流桥并冻结远程周期/时效声明；本地 INSPrepare 顺序保持。未新增线程、栈、动态分配或修改中断优先级。
+- SDK Minimal Debug 和两个 IMU 父工程编译通过；完整内存与双板验证结果见根变更记录。
+
+## Unreleased — 2026-12-01 CAN 启动映射
+
+- ControllerPrepare 后、CAN 冻结与 osKernelInitialize 前，生成并验证远程电机描述和静态映射。调度后在既有原生 CAN TX worker 完成握手，READY 与系统 RUNNING/配置冻结分别查询。
+- 未新增 SDK 线程、栈或优先级。专用 FD 链路使用静态有界邮箱/队列，普通 FD TX heap 预算排除保留的链路控制器；MSP 和各存储段规则不变。Minimal Debug/Release 和两个实际父工程编译通过，精确预算及板端结果见根变更记录。
+
+## Unreleased — 2026-12-01 CAN 链路预检
+
+- 系统预检核对一次性 CAN 链路声明的物理模式和独占：选定控制器必须为 FD+BRS，不能有业务注册。CAN 最终 Prepare 再次检查；不隐式改写 `SystemConfig.can[]`，仍在内核初始化前冻结，不引入运行期协商或 READY 状态。
+- 线程数量、优先级、栈与 heap 预算公式保持；逻辑 CAN 存储为静态 CPU 数据，另以 map 验证。Minimal Debug/Release、父工程隔离构建和链路声明配置链接通过；主机所有权/模式回归及资源数字见 [CAN 变更记录](../IO/CAN/CHANGELOG.md)。未烧录或验证板端调度。
+
 ## Unreleased — 2026-11-11 配置与资源合同
 
 - 串口角色列表仅负责占用冲突；协议纯校验同时用于系统预检和实际绑定，修正 W.Bus/UART7 模式不匹配未被预检拒绝的问题。UART 日志后端未选择时不再传入 log_port 通道。

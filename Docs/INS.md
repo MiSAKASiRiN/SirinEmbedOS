@@ -33,6 +33,35 @@ void controller_cycle(void) {
 
 旧数值在失效时保留时间，姿态清 VALID；快照 getter 也检查服务是否超过 5 ms 未更新。姿态序号仅在有效发布时递增，环境测量保持各自序号和采集时间。读取整体一致不代表四个器件同步采样。
 
+## 通过 FDCAN Router 读取融合姿态
+
+主控在 `ApplicationConfigure` 或 `bind_channels` 中先成功声明 MASTER CAN Link，然后调用：
+
+```c
+const SRNOS_INSRemoteConfig remote_ins = { .period_ms = 2, .max_age_ms = 5 };
+bool accepted = SRNOS_INSConfigureRemote(&remote_ins); /* 检查结果 */
+```
+
+这是启动集成片段；完整总线、链路独占与资源映射配置见 [FDCAN Router](FDCANRouter.md)。`period_ms` 为 1～10，`max_age_ms` 为 `period_ms`～50。相同请求在冻结前幂等，修改请求或冻结后再调用失败。Router 通过其正常 `ins.enabled` 开启本地融合，自动声明固定姿态流能力；主控请求参与启动描述与冻结映射，仅在 READY 后传输。请求不会改变主控自己的 INS、采样、温控配置。
+
+业务用 `SRNOS_INSGetAttitudeFrom(SRNOS_INS_SOURCE_ROUTER, &a)` 取得与本地相同的 `SRNOS_INSAttitude`，每次读取先检查 `a.flags & SRNOS_INS_VALID`。`SRNOS_INS_SOURCE_LOCAL` 等同原 `GetAttitude`；原 `GetSnapshot/GetStatus` 始终返回本地完整服务，不能用它们观察远端原始传感器或加热器。远端状态使用 `SRNOS_INSGetRemoteStatus()`。
+
+| 字段或行为 | 远端合同 |
+|---|---|
+| 四元数、欧拉角、比力、角速度、权重 | 源 float32 位模式原样传输，保持 Router 已应用的安装旋转和机器人坐标；主控本地安装旋转不再次应用 |
+| sequence、input_sequence、input_age_us、来源/新样本掩码及标记 | 保留 Router 原值；输入年龄仍表示源融合时的输入年龄，并非主控当前总年龄 |
+| attitude_us / published_us | 已同步链路估计的主控 TimeUs 域；无法映射时为 0 并清 VALID。原 Router 64 位时间存于 RemoteStatus |
+| epoch | 主控代理值；新 session 或源 epoch 改变时递增，原 source_epoch 另存。断链期间数值可保留但 VALID 立即清除 |
+| 新鲜度 | 源时间有序，融合至发布间隔及当前估计年龄均不大于 max_age；无法同步、明显未来或过期均无效。未来差同时不超过链路 uncertainty 和 max_age 时钳制到本地接收时间并计数 |
+| phase | 来自同一次本地原子捕获；主控过期时把运行/降级显示为 OFFLINE，不合成温控/原始传感器状态 |
+| 丢样及失效 | 周期捕获最新一致数据，sequence 跳跃可见。源 sequence 不变也传播 VALID 撤销；调用方不能只在新 sequence 时检查有效性 |
+
+链路的时差和不确定度是软件估计，不是硬件同步或严格延迟上界。低 32 位时间换算只用于有界短寿命传输，原 64 位时间仍保留用于诊断。接收 getter 会按当前本地时间再次判断年龄；仅曾收到一条有效记录不足以保证现在有效。
+
+RemoteStatus 提供 configured、最新包 clock_synchronized、当前 valid、phase、代理 epoch、源 epoch/sequence、session/generation、原始双时间、接收时间、age_us、uncertainty_us、packet_crc 和完整接收/拒绝/reset/时间钳制计数。`age_us=UINT32_MAX` 表示无法计算；源数值和诊断可能保留至下一记录，但有效性必须单独检查。`packet_crc` 是原始 104 B 正文的 CRC-32/ISO-HDLC，可与 Router 同一传输 token 的 Link StreamStatus 对照，不能比较两个任意时刻的本地序号或 CRC 来判定误码。
+
+记录采用固定 little-endian 编码，完整保留 Attitude 全部字段并附带 phase：sequence/epoch/flags/masks/phase 和双 64 位时间、输入序号/年龄、权重共 52 B，四元数/欧拉角/加速度/角速度共 52 B。当前 flags 使用 16 位线字段，仅接受目前定义的 10 个标记；未知位拒绝编码和解码，不能静默截断。两个 FD64 帧共用独立传输 token；完整且会话有效才发布，不把两次姿态的分片混合。2 ms 周期的 INS 正文为 52 kB/s、FD 载荷为 64 kB/s；实际总线占用还包含帧头、仲裁、CRC、位填充与其他业务。桥复用已有 Link worker，不改变融合周期、不新增线程/heap/逐样本队列；最终静态内存、栈高水位和混合负载带宽须结合固件 map 与双板运行验证。
+
 ## 坐标和单位
 
 板体系与机器人系均为右手 X 前、Y 左、Z 上。水平静止时物理重力为 −Z，加速度计比力为 +Z。固定板内旋转在私有 `Board/Support/Devices/sensor_frames.c` 中实现，应用没有覆盖入口：

@@ -33,6 +33,8 @@ HOST 路由禁止 service 0/3（SirinLink 的 System/Control 特殊路径）。S
 
 MessageSend 复制提交，OK 只代表本机队列接受，不代表对端收到或执行。UART/UDP 发送目的 endpoint 必须等于配置端口，UDP 还需填写 peer；Host 需要已注册 TX topic。UDP 发送沿用 Network 的约1.5 KiB临时 datagram，加上 Message 编码帧和调用链，发送任务建议至少4 KiB栈并实测高水位；不可从只有2 KiB栈的任务直接照搬发送示例。VideoLink 的遥测与通用发送共享 40 Hz 上限，拥塞立即返回错误。应用应检查返回值，按数据语义决定重试/丢弃。
 
+VT03/VT13 经 Router 桥接时，主控仍使用 VIDEO transport、endpoint=0；完整帧由 InputIO 分发，业务无需新增 Message 路由类型。远程会话故障会清除尚未消费的该来源 FIFO/LATEST 消息，即使路由 `max_age_ms=0` 也不会跨会话保留；同一路由中其他 transport 或 endpoint 的消息保持原 FIFO 顺序。故障丢弃计入各路由 `dropped`，不缩减队列容量，不撤回已经调用的 handler 或应用已经取走的消息。
+
 ## 调度与资源
 
 UART parser 复用优先级 47、3072 B 栈的 InputIO，每轮最多读取 8×128 B；100 ms 不完整帧超时、超长帧、Serial 错误/溢出后丢弃到零边界重新同步。HostComm 与 Network 使用既有线程；UDP 专用监听复用 Network，每包直接分发，避开原始 UDP 的单槽控制选择器。四个 raw UDP 端口仍可用，专用消息端口是额外一个 PCB，使用现有 lwIP heap。队列不增加 worker；业务任务通过 Receive 消费。

@@ -64,6 +64,45 @@ typedef struct {
 bool SRNOS_INSGetSnapshot(SRNOS_INSSnapshot *out);
 bool SRNOS_INSGetAttitude(SRNOS_INSAttitude *out);
 bool SRNOS_INSGetStatus(SRNOS_INSStatus *out);
+
+typedef enum {
+    SRNOS_INS_SOURCE_LOCAL = 0,
+    SRNOS_INS_SOURCE_ROUTER = 1
+} SRNOS_INSSource;
+typedef struct {
+    uint16_t period_ms; /* 1..10, requested Router publication interval. */
+    uint16_t max_age_ms; /* period_ms..50, complete remote attitude expiry. */
+} SRNOS_INSRemoteConfig;
+typedef struct {
+    bool configured, clock_synchronized, valid;
+    uint16_t period_ms, max_age_ms;
+    SRNOS_INSPhase phase;
+    uint32_t epoch, source_epoch, sequence, generation;
+    uint64_t session, source_attitude_us, source_published_us, received_us;
+    uint32_t age_us, uncertainty_us, packet_crc;
+    uint32_t received_samples, rejected_samples, reset_count, time_clamps;
+} SRNOS_INSRemoteStatus;
+/* Startup only, after declaring a MASTER CAN Link and before configuration
+ * freezes. Copies the request; an identical repeated request is idempotent.
+ * Does not enable local fusion or change local sensor/heater configuration. */
+bool SRNOS_INSConfigureRemote(const SRNOS_INSRemoteConfig *config);
+/* LOCAL is exactly GetAttitude. ROUTER is a non-consuming copy with the same
+ * units, axes, fields and VALID check. Router installation rotation is already
+ * applied; the master's local installation rotation is not applied again.
+ * ROUTER time fields are estimates in the master's TimeUs domain, available
+ * only with a synchronized link clock. A slightly future estimate within the
+ * reported uncertainty and max_age budget is clamped to receive time. Original Router times are
+ * retained in RemoteStatus. epoch is a local proxy epoch: new sessions or a
+ * changed source epoch advance it. Source sequence is preserved, so decimation
+ * is visible. Unknown source or NULL returns false; unready configured data
+ * returns true with VALID cleared. Existing Snapshot/Status getters stay LOCAL. */
+bool SRNOS_INSGetAttitudeFrom(SRNOS_INSSource source, SRNOS_INSAttitude *out);
+/* Receiver diagnostics only. age_us=UINT32_MAX if time cannot be mapped.
+ * clock_synchronized describes the latest packet's mapping; valid also checks
+ * current local age. packet_crc is CRC-32 of the original complete 104 B wire
+ * record before translating time or epoch. Uncertainty is an estimate, not a
+ * hardware-proven bound. No raw IMU/heater/full INSSnapshot is synthesized. */
+bool SRNOS_INSGetRemoteStatus(SRNOS_INSRemoteStatus *out);
 #ifdef __cplusplus
 }
 #endif

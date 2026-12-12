@@ -39,6 +39,16 @@ bool SRNOS_INSGetAttitude(SRNOS_INSAttitude *out) {
     uint32_t key=enter();uint64_t now=SRNOS_TimeGetUptimeUs();*out=published.attitude;
     decorate_attitude(out,now);end_copy(key,now);return true;
 }
+bool SRNOS_INSCopyLocalAttitude(SRNOS_INSAttitude *out,SRNOS_INSPhase *phase) {
+    if(!out || !phase) return false;
+    uint32_t key=enter();uint64_t now=SRNOS_TimeGetUptimeUs();
+    *out=published.attitude;*phase=published.status.phase;
+    decorate_attitude(out,now);
+    if(published.status.updated_us && now>=published.status.updated_us &&
+       now-published.status.updated_us>5000 &&
+       (*phase==SRNOS_INS_RUNNING || *phase==SRNOS_INS_DEGRADED)) *phase=SRNOS_INS_OFFLINE;
+    end_copy(key,now);return true;
+}
 bool SRNOS_INSGetStatus(SRNOS_INSStatus *out) {
     if(!out) return false;
     uint32_t key=enter();uint64_t now=SRNOS_TimeGetUptimeUs();*out=published.status;

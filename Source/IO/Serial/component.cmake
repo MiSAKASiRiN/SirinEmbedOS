@@ -14,5 +14,6 @@ set(SRNOS_SERIAL_SOURCES
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/VT02/VT02.c"
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/WBus/WBus.c"
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/remote_worker.c"
+  "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/vt03_link.c"
 )
 set(SRNOS_SERIAL_PRIVATE_INCLUDES "${SIRINEMBEDOS_ROOT}/Source/IO/Serial")

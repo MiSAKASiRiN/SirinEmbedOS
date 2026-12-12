@@ -26,8 +26,10 @@ typedef struct {
 SRNOS_VideoLinkResult SRNOS_VideoLinkRegisterTelemetry(SRNOS_TelemetryHandle handle,
     uint16_t wire_id, uint16_t period_ms, uint16_t max_age_ms);
 /* Custom 0311 messages are dispatched through Message.h. SRVL directory/ping
- * requests stay service-owned. Task-only Send copies exactly 300 bytes to Serial
- * with a shared 40 Hz ceiling. Caller may reuse its buffer on return. */
+ * requests stay service-owned. Task-only Send copies exactly 300 bytes through
+ * the configured local Serial or remote Router endpoint with a shared 40 Hz
+ * ceiling. OK means accepted by that local queue, not delivery at the UART or
+ * remote peer. Caller may reuse its buffer on return. */
 SRNOS_VideoLinkResult SRNOS_VideoLinkSend(const uint8_t data[SRNOS_VIDEO_LINK_UPLINK_BYTES]);
 SRNOS_VideoLinkResult SRNOS_VideoLinkGetStats(SRNOS_VideoLinkStats *out);
 #ifdef __cplusplus

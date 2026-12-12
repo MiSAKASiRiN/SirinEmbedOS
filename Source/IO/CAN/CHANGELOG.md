@@ -1,5 +1,85 @@
 # Changelog
 
+## Unreleased — 2026-12-02 会话内设备代次
+
+- 修复只重启 Router 后主控沿用旧设备高代次/blocked，导致新 Link 已 READY 而设备永久等待的问题。新会话首次 READY 根据冻结 manifest 重建设备 generation、门控和握手状态，全链 RESET 立即清旧 device_pending；新会话代次从 1 开始，本机 reset/reject/eventfail 累计数保留。原生下游取消/STOP 探测与 CAN4 闭锁保持，仍故障总线在新会话重新施加 BUS 隔离，不以重建状态绕过物理完成屏障。
+- `AcknowledgeDeviceReset` 增加必需的 session 参数，VT 及父项目正常/观测消费者传递 `event.session`。确认还要求该消费者已确认当前全链 RESET、实体确有 pending，防止旧会话同设备代次的迟到本地 ACK 误开放新状态；GetDeviceStatus 在当前会话实体尚未建立时返回 false。v5 线格式不变，公开函数签名需要完整重编。
+- 当前实际源码在严格告警、ASan/UBSan 下通过 5 项定向会话回归：两侧分别重启、同冻结 manifest、迟到旧会话业务/控制消息、同代次旧本地 ACK、物理 pending 保留及重复 publish 幂等。原隔离套件扩为 22 项并通过，包含跨会话 CAN4 继续闭锁；186 项公共头 C11/C++17、16 项 VT 与 legacy 差分、16 项 Packet（含 30000 畸形片段）及 OBS 的 IMU 开/关 ARM 编译均通过。
+- 两父独立恢复固件与 Minimal 全量编译无告警，保留电机映射、USART6、每周期零给定和 CDC DEV 观测。新增 session 标记本体 8 B，最终 D1 Router 312864 B（较首轮增加 32 B，含对齐）、主控 312896 B（对齐后不变）；ITCM 55424/55456 B、线程/heap 预留和 LinkService 472 B 静态栈保持。恢复固件 Flash Router/主控为 402976/406272 B；Minimal D1 为 324192/327680 B、余 3488 B。首轮固件及连续板测证据保留，修复后的单侧复位连续验收待独立板测，不并入先前稳态窗口。
+
+- 会话恢复修正版实板完成首次启动、仅 Router 重启、仅主控重启三种场景，分别采样 75/45/65 s。每段去除前 5 s 后两侧设备 generation 均为当前会话的 2，CAN2 未供电设备持续隔离，Link READY、VT 约 71 Hz、INS 500 Hz、零指令；流丢弃/无效/重组超时和百毫秒输入间歇无新增。主控重启后 Router 首摘要有 1 条已拒绝设备样本，稳态不再增长。全链复位期间的预期业务中断不作为稳态零丢弃；物理多电机同组和重新供电恢复仍未验。
+
+## Unreleased — 2026-12-02 v5 设备与下游隔离
+
+- 设备反馈 offline 保持各 adapter 独立判定；物理下游不可用或有硬件 pending 且 20 ms 无完成只隔离该 bus，不再阻塞板间 READY/重连、VT/INS 或其他总线。关普通准入、清软件队列、abort 确认 TXBRP 清空，再以本次新 slot 的 TXBTO 确认冻结 STOP 探测；无 ACK 持续有界取消/退避。CAN4 无同等确认取消能力，实体隔离后不自动重开，不能保证撤回既有 SPI/MCP FIFO 内容。
+- v5 业务项增加独立 32 位实体代次，8 B 项每包最多三项，短项最多四项；旧代次业务拒绝且不会再次复位当前实体。已知项的过期/非法/拒收逐项处理；DJI 主控拆分 group_slot，Router 合并同组新鲜槽位，单项 STOP/清理只改变自身 slot。原生与远程队列按 descriptor 精确删除 raw 项或永久清对应 group 槽位，保留 peer 的队列、TTL、shadow 和 adapter 状态。
+- 合法周期样本到达刷新该实体命令租约，不再以 Post 成功衡量来源存活。租约到期、已尝试事件结果未知或显式 EVENT_REJECT 只隔离对应实体；从未尝试的排队过期事件只计失败。拒绝事件缓存终态，重复请求不会在恢复后补执行，成功 ACK 仍仅表示软件接纳。
+- 新增独立 DeviceStatus、DEVICE_RESET_REQUIRED 与 AcknowledgeDeviceReset；每个 Master 消费者只清相关设备控制状态，确认后由设备代次消息完成屏障，最终开放前再次清对应 adapter。VT 消费者仅确认设备事件，不清 Input/Message；全链故障仍执行原 RESET。已有 LinkStatus 和 Health 布局保持，CANLinkEvent 扩展，SDK/父项目及两端协议须整体重编译，不提供旧 v4 兼容别名。
+- 首轮 v5 两父 Debug 固件和独立 Minimal 全量编译无告警；D1 Router/主控使用 312832/312896 B，相比 USBTiming 各增 3648 B，尾余 14848/14784 B。ITCM 55424/55456 B、D2 15296 B、D3 544 B 与 heap 预留保持，无新增线程或运行期 heap；静态栈 LinkService 472 B、remote_push 184 B，不含调用链和异常现场。
+- 186 项公共头 C11/C++17 检查通过。实际源码严格告警/ASan/UBSan 覆盖 20 项多实体/slot/代次/长 pending/STOP/消费者恢复、5 项事件终态、36 项 Core/实际 GM6020/本地基线，以及原 16 项 Packet（含 30000 畸形片段）和 16 项 VT 集成；旧 now/新 age 对照仍可复现伪回退，新逻辑保持时间与 epoch。测试仅在本地忽略目录；主机替身与下述板测分别核验，不把替身当硬件完成证明。
+- 双 H723VG 使用首轮 v5 固件、保留 GM6020 电机映射，CAN2 上唯一电机未供电；无探针 CDC 采集第 5～125 s 的稳态窗口内，两端 Link 始终 READY、failure=0、generation=1，CAN2 实体保持 generation=2、BUS 原因及一次复位，Router 为 RESET_REQUIRED、主控为 WAITING，未拖停 VT/INS。Router INS 发送与主控接收各增加 59950，dropped/invalid/partial_timeout 与 VALID 下降均无新增；RC 转发与接收各增加 8486，≥100 ms 更新间歇计数和 Input epoch 无新增，USB/日志丢弃无新增。主控反馈 online=0、给定及非零观测计数均为 0；这只证明本地零命令和该窗口的故障隔离，不证明未供电电机执行。多台实物同一 FD 包/同一 DJI 组槽、下游重新供电后的 STOP 完成与安全恢复，以及更长负载窗口仍待板验；后续兼容性临时固件重刷不并入本连续窗口。
+
+## Unreleased — 2026-12-02 原生维护探测
+
+- 新增 Native 私有单帧维护探测 helper，在调用者关闭普通准入且旧 TXBRP 已清的前提下复用 Classic 发送，并返回本次硬件 buffer 位。完成检查要求对应 TXBRP 清且 TXBTO 置位，不使用硬件接纳计数或可能迟到的 TEF 累计数。取消成功与发送成功分开；token 在 reset、已取消轮次或槽复用后失效。
+- helper 不拥有超时/退避，不新增状态存储、线程、公共 API、配置或布局；调用者持 CAN guard 并负责独占、取消确认和重新开放。CAN4 不进入该接口，本项不增加其旧硬件 FIFO 撤销能力。
+- 实际 FDCAN.c 通过 ST Arm Clang 严格告警单文件编译。当前实际 helper 的主机替身在 ASan/UBSan、C11/Werror 下通过输入/配置/ready/pending 校验、HAL 拒绝、旧完成位清理、等待/取消/真实成功区分、扩展/零字节帧及 32 buffer 位边界检查。替身不模拟实际 CAN 仲裁/ACK/中断时序；完整固件集成和原生下游取消/恢复板测待本轮验证。
+
+## Unreleased — 2026-12-02 Packet 接收时间
+
+- 私有 Packet 读取上下文增加 `received_ms`，使用生成 `age_ms` 的同一次本机时钟取样恢复原包时间估计。服务不再混用周期起点与稍后读取的年龄，读取不会延长包的有效期。公共 API、v4 线格式、队列与调度不变；该字段占用上下文原有尾部填充，ARM 结构仍为 24 字节。
+- 实际源码在严格告警与 ASan/UBSan 下通过 16 个既有 Packet 场景及新增 PacketRead 检查：同源时间跨读取时钟保持、32 位回绕、49 ms 保留与 50 ms 过期。RC/Message 的 15 个主机集成场景通过，含同周期多包伪时间回退复现及修复对照。ST Arm Clang 完成 Link/VT03 两个实现编译与上下文 24 字节、时间字段偏移 20 的静态断言；完整固件集成与板端调度待本轮实板验证。
+
+## Unreleased — 2026-12-01 v4 双向协议包
+
+- 双板启动观测暴露主控尚未完成 reset 消费者确认时 Router 已开始发布输入的间隙。Master 现在在全部消费者 ACK 当前 generation 前暂缓发送 ACTIVATE，READY_ACK 到达后可立即开放接收；初次启动与重连共用屏障，不改 v4 线格式、队列、线程或静态内存。等待中仍执行 RX、Tick、STOP、恢复及原 3 s 事务期限，worker 保持 1 ms 等待。Router 全局转发合同不变，各服务保持自身清理/硬件门控。追加延迟 ACK 启动/重连（120 ms 阻塞且首包紧随 READY_ACK）、未确认 3 s 超时共三组检查，通过严格告警及 ASan/UBSan；原 49 个 runtime、32-adapter 容量和 13 个 Packet 场景再次通过。
+- 双 H723 实测修复后的首次启动至排空 RC、Message、反向 Packet 与 UART TC 累计对齐，电机零指令/反馈和 INS 并行稳态无新增传输错误；暂停 Router 后主控失效清理，恢复新会话与输入 epoch。保持 Router 运行时更换 Master 请求 UART8 被 MapChanged 拒绝、原 UART9 映射保留；重启两板后，同一 Router 固件首次选择 UART8 并双向运行。数量、占线模型、故障期拒收和观察器覆盖边界见[根 CHANGELOG 的 VT03/VT13 记录](../../../CHANGELOG.md)。本轮未连接 VT 实体，RX 由软件注入，不覆盖 UART RX 电气与外部设备接收验收。
+- PacketStatus 公共注释与 README 明确入口 READY/session 拒收只归入 LinkStatus.session_rejects；reset_dropped 只覆盖本地队列/半包清除，二者均不能替代端到端生产、接纳、消费及 UART 完成核对。
+- 冻结 manifest 增加独立 Packet 类型，记录 VT03/VT13 协议、Router 物理 UART 号与双向标志；Router 从启动预留的候选掩码中接受首个提交端口，后续重连仍逐字节核对原表。UART7 排除；UART 号不再落入 CAN mask、后端恢复或 STOP 判断。版本升级 v4，两端须同时更新；64 条表、20 B Record、16 B 线记录及原 CAN/INS 队列容量保持。
+- 新增单端点完整包通路：每侧四个 TX/四个 RX 槽，每槽 ARM 320 B，另一个 320 B 重组对象；不增加 Link worker 或 heap。309 B 最大包每片最多 47 B，使用六个 DLC64 与一个 DLC48；原 21 B 遥控、39 B A5 下行均单片。收齐后只入队，由 InputIO 执行服务处理，不在 CAN worker/临界区回调业务。
+- 完整包累计软件年龄上限 50 ms，首片入 RX 起 20 ms 重组期限；重复/乱序/冲突、容量、过期、会话/代次与复位清空均有界处理。每毫秒最多用剩余额度发一片，原控制/测时/电机/INS 优先级和投递额度不变；拥塞只丢弃该包，不触发电机链路故障。写入成功仅表示本地软件接纳，不新增可靠 ACK/重传，也不声称 UART 已完成；原已在线 UART 字节不能保证撤回。
+- 增加独立 80 B `SRNOS_CANLinkPacketStatus`，原 LinkStatus/StreamStatus ABI 保持；DLC Traffic 同时计入 Packet。真实 ARM 编译对象新增静态符号 2998 B（最终段对齐另计）；包通路无新增 heap/线程，不含服务或 UART 首次启用资源。
+- 十三组新增主机回归通过严格告警及 ASan/UBSan，覆盖角色/候选掩码/物理编号、20 B/16 B 格式、READY/消费者门控、四槽复制/FIFO/满拒绝、309 B 七片、乱序原子重组、重复/冲突/非法长度/补零、累计年龄/半包期限、时间和 token 回绕、清队列重连、首次选口冻结后拒绝换口、30000 次畸形分片交错及电机/INS并行调度。既有 49 个 runtime 场景及 32-adapter 配置回归通过；真实 ST Arm Clang 单文件编译通过。测试仅在忽略目录，整体固件链接、最终内存和双板结果由本轮集成记录核验。
+
+## Unreleased — 2026-12-01 v3 INS 融合姿态流
+
+- 2026-12-01 双板验证：500 Hz 完整姿态与 500 Hz 零电机指令/约 1 kHz 反馈并行，26.889 s 及重连后 40.736 s 窗口有效读取 100%、流丢弃/错误/半包超时为零；同会话八个 token 的 CRC 一致。Router 暂停使主控失效，自动重连后代理 epoch 更新并恢复。实际内存、软件时间及占线模型的边界见根 CHANGELOG 的 v3 记录。
+
+- 协议升至 v3，64 条冻结 manifest 增加 channel=0、独立 entity 的 Stream 描述；固定 INS kind=1、周期 1～10 ms。Router 以本地融合启用状态验证请求，暂时姿态无效不阻止电机握手；两端须同时升级，v1/v2 帧不接纳。Engine/Record 容量保持，Record 仍为 20 B 内存与 16 B 线格式。
+- INS 服务编码完整 104 B 姿态，type 48/49 各传 52 B，加公共头构成两个 DLC64；独立传输 token 与 session 保证完整双片后交付。最新一致副本在两片间保持，源 sequence 未改变时也转发状态撤销；重复、倒序、冲突片、首片入队起 5 ms 半包期限、TX 5 ms 未完成对均按有界策略处理。故障清半包并重置 INS 缓存，重连保持冻结表和新的 token/session 域。
+- 复用既有 Link TX worker，控制/测时优先，一对姿态与一包 Classic 聚合之间轮转；故障 STOP 在普通调度之前提交，最终白名单不放行 Stream。新增独立 StreamStatus 与按 DLC 的 Traffic API，计数区分硬件接纳、完整交付和姿态 VALID；原有电机状态 ABI、线程、heap、DMA/ITCM 规则不变。
+- 主机 ASan/UBSan 与 Werror 验证 16 个新增 runtime 场景及既有 33 个 HA/电机场景、32-adapter 配置额外回归；纯 Engine 增加 Stream 字段/reserved/容量/冻结/重连/版本隔离，并保留丢包重排压力。已修正半包期限从首片处理时刻改为首片进入 RX 队列时刻。CAN 线时公式及 500/1000 Hz 示例只属解析估算；本项固件构建、最终 map、CPU/栈与双板观测另行记录，不沿用 v2 结果代替。
+
+## Unreleased — 2026-12-01 v2 停止与固定映射重连
+
+- 协议升至 v2，HELLO/CAPABILITIES 携带 boot/attempt/generation；16 B manifest 新增完整静态 STOP 类型，业务和 STOP 合计上限仍为 64。已提交映射在自动重连中保持，配置、身份或映射不兼容不能靠重试绕过。DM Velocity 的 4 B 周期与 8 B 事件/STOP 可属于同一实体；两端须同时升级。
+- 故障关闭业务、清队列及电机目标/pending，Router 每 20 ms 投递冻结 STOP 并对最终硬件提交执行完整帧白名单；DJI 零输出、DM 失能和 LK 关闭分别沿用驱动协议。等待至少 50 ms、硬件恢复及取消完成后，以新会话重试同一冻结映射；不能撤回线上已经开始的帧或 CAN4 已开始的 SPI/MCP FIFO 内容。
+- 增加最多八个独立消费者的 RESET_REQUIRED/确认合同，初次启动也需复位；全部确认后再次清对象目标，才发布 business_ready。状态 READY 仅表示传输就绪，不等于执行器使能；旧 generation 确认无效，未确认复位不被后续通知覆盖。新增 status/trace 公共类型及 adapter lifecycle ops，父项目须整体重编译。
+- 样本过期、旧包、反馈缺口与队列溢出改为有界软处理，缺口仅使匹配 adapter 重建反馈基线，不清控制目标。事件超时、250 ms 心跳失联和已接纳周期指令 `max(100 ms, 5×period)` 租约到期仍触发停止复位；丢失的多圈信息不能恢复。
+- Link 对自身和冻结的原生下游可在常规三次恢复耗尽后等待 250 ms 再排程；普通 CAN 维持原有行为，启动配置失败不可重试。重试调用由 Link 短 BASEPRI guard 保护，只更新状态，不跨 HAL 持锁；真实 HAL_Stop 超时置 ERROR 后仍可能持续失败，没有完整 reinit 路径。TXBRP 只读查询用于确认取消完成，不表示送达。
+- 增加 100 ms 低速软件时间交换、抽样 Router 回执与 64 项 trace，300 ms 无新同步即失效；只估计两端软件接纳/交付延迟，不用于安全门控或硬截止，uncertainty 非硬件证明上界。复用已有 worker，无新增线程或运行期分配；remote 默认容量修正文档为 16 adapter/32 route/16 one-shot/4 group。最终 ARM ABI 下 Link 静态 BSS 对象合计 7946 B，三个 remote 为 9936 B，四个 local 为 52224 B；专用 Link 继续跳过普通 FD 的 5284 B 保守 heap 预算。
+- 编译与主机验证通过：33 个 runtime、36 个 core、三组本地差分、31 项父工程与 184 项公共头检查，包含真实五类电机 lifecycle、Native link/下游重试与既有非 Link 行为、八种 FD/Classic 组合和六类启动配置失败。Minimal Debug/Release 和两个 H723 父工程构建、最终双板烧录回读通过。
+- 双 H723 的 CAN1 1M/5M+BRS 与 Router CAN2 GM6020 ID3 实测三条 v2 记录（RX 0x207、TX 0x1FF 槽 2、STOP），反馈约 1 kHz、控制约 500 Hz。原始电压给定 600、持续 750 ms 的脉冲峰值 6 rpm、28 °C；应用至首份主控命令软件记录 1.964 ms，Router 接纳至连续三份反馈达到 2 rpm 为 9.551 ms，应用起点至同阈值为 12 ms。软件命令估计 119～238 µs、均值 162.8 µs（N=66），反馈 77～132 µs、均值 90.9 µs（N=133），最大 uncertainty 293 µs；样本包含脉冲结束后的零命令，不能外推为线级时延、动作延迟或最坏期限。
+- 旋转中暂停主控 CPU 后，Router 累计 40 次 STOP 软件接纳，reset generation 1→2，两端自动以同一新会话 READY；主控 reset/ack 均为 2，旧给定未重放，最终 0 指令/0 rpm/在线。脚本 sleep 0.4 s 含探针开销，不当作实际停顿测量。注入期间主控 native RX HW lost=1；Link dropped/gaps/overflow/invalid=0，两端 native Bus-Off=0。
+- 最终 debug RAM 样本的 CAN1 TX 栈总量 4096 B，A5 未用前缀 Router 3044 B、主控 2724 B；两端 heap minimum=65368 B、current 分别 69592/73816 B。水位不是最坏栈证明。DM/LK、CAN4、物理断线/bus-off 和混合负载仍待板验，CPU 暂停恢复不代表完整故障验收；下述 v1 记录继续保留历史归属。
+
+## Unreleased — 2026-12-01 启动映射与传输（v1 历史）
+
+- 由真实远程 adapter 注册生成最多 64 条 manifest，启动描述覆盖 DJI、DM、LK 的反馈匹配、组帧槽、周期和事件；拒绝身份、组合槽和容量冲突。Router 启动时保留全部声明可导出的空闲 Classic 1M 总线，避免握手期间本地应用抢占；保留原物理编号及 remote CAN4。
+- 新增 HELLO/CAPS、BEGIN/MAP/COMMIT/ACTIVATE/READY_ACK、整表 CRC 与幂等重试。配置在提交后冻结，业务只在 READY 后通过；心跳超时、重启、样本缺口/过期和溢出锁存故障。启动期 native 恢复后回收已取消控制帧的额度，READY 后不自动恢复业务。最终硬件提交与 READY 撤回互斥，故障清空未提交的软件队列。
+- 数据使用 12 B 会话头、计数与逐样本标签/序号/毫秒年龄，最多四条 8 B CAN 载荷装入一包，每实体每包最多一次。64 条 FIFO 正常保留实际样本，8 条排队事件加一个在途事务使用确认/去重/重试；未映射的 DJI 组合槽必须为零。事件 ACK 仅代表 Router 软件队列接纳，CAN4 已开始的 SPI/硬件帧不能由清队列撤销。
+- 复用原生 TX worker，FD RX 交给固定 16 包邮箱，硬件额度为 2；无新增线程/heap。专用链路不再分配普通 FD TX 存储，节省 5284 B 保守 heap 预算；remote 三槽缩减为 9360 B，本地 context 为 49152 B。新队列为普通 CPU BSS，DMA/BDMA/ITCM/heap 段规则不变。
+- 主机 ASan/UBSan 验证本地三组差分、29 个 core 场景、协议双引擎丢包/重排/复位/超时、实际五类电机描述及 22 组运行时用例；184 项公共头独立编译通过。Minimal Debug/Release 与两个实际父工程使用同一 SDK 工作树编译通过。微秒聚合、速率准入、缺口后的连续位置恢复和 IMU/Input 桥接仍未实现；真实硬件验证结论见根变更记录。
+- CAN1 1M/5M 双 H723 和 Router CAN2 的 GM6020 ID3 已验证自动映射、READY、约 1 kHz 反馈与 500 Hz 零指令，约 30 s 窗口无链路样本缺口/丢弃、溢出或 native Bus-Off。受控暂停主控后故障锁存，下游完成计数停止且不自动恢复；主控继续 tick 后反馈按超时 offline。未进行运动、DM/LK 真实事件、CAN4 或输入混合负载板测。
+
+## Unreleased — 2026-12-01 逻辑通道与链路独占
+
+- 增加 `Channel.h` 和 `Link.h`：本地控制器仍为 1～4，`remote_can1～4` 使用独立逻辑编码并保留 Router 物理编号。MASTER/ROUTER 各自一次性声明 CAN1/2/3 专用链路；MASTER 另声明预期 Router 链路编号，CAN4 只作为下游资源。冲突检查覆盖先注册后声明、先声明后注册、公共 Classic/FD 发送和冻结；失败不抢占已有资源。
+- Classic core 将逻辑通道映射到独立 context/backend，远程适配器沿用原 RX 分发、DM 编码和 DJI 组合帧路径；物理配置、原生 HAL、CAN4 worker 和 FD 原始 API 仍只接收本地物理编号。尚未接入握手、远程 worker 或转发协议；remote one-shot 未绑定 backend 时返回 NOT_READY，注册成功不表示 READY。
+- 本地 64 adapter/64 route/64 one-shot/24 group 上限保持；三个远程 BSS 槽默认各 16 adapter/64 route/64 one-shot/4 group，adapter/group 上限可通过统一配置头覆盖。没有新增线程、优先级、IRQ、heap 分配或链接段规则；本地存储由 47936 B 变为 48048 B，ITCM 对齐后增加 128 B；远程存储数组为 15492 B，按实际镜像链接保留情况核对。
+- 主机 ASan/UBSan 验证三个本地基线差分场景（四路 Classic RX/TX/组合帧/优先级/TTL、四路 FD、原本地容量）与 19 个新增场景（九种主控/Router 链路组合、三个 Router 选择、四类已有占用、非法编号、远程容量与组合槽边界）。真实 DM 适配器覆盖共享反馈 SID、通道隔离和 urgent 接纳后的清除。测试仅注入内部 backend，不代表真实转发已完成。
+- ST Arm Clang 的 Minimal Debug/Release、两个原父工程的隔离副本及单独的 MASTER/ROUTER 注册配置编译链接通过；182 项公共头 C11/C++17 独立检查通过。启用三路远程注册的验证镜像 D1 使用 316992/327680 B；DMA/BDMA/Ethernet DMA/retained 区域保持，原生与 CAN4 硬件行为及混合负载待板验。本次不生成 HAL、不烧录、不接管调试器；原始产物和测试留在本地忽略目录。
+
 ## Unreleased — CAN 时间基准修复
 
 - 2026-10-12：统一原生/外置 Classic/FD CAN 的回调、发送 TTL、适配器周期与重试到 `SRNOS_TimeMs()`，修复应用读取反馈年龄时混用 HAL 原点的问题；未绑定 backend 的截止点保持同域。公共函数签名和线程/内存布局不变。
