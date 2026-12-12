@@ -80,7 +80,9 @@ public:
 
 private:
     friend struct Detail::DJI_C620CanAdapter;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     bool transport_baseline_invalid_{false};
+#endif
     const uint8_t  motor_id_;       // 1..8
     const uint32_t group_id_;       // 0x200 or 0x1FF (auto by motor_id)
     const uint32_t rx_id_;          // 0x200 + motor_id (当构造传入 rx_id==0 时)

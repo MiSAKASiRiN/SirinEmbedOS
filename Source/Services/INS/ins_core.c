@@ -153,16 +153,29 @@ bool SRNOS_INSCoreStep(SRNOS_INSCore *c,const SRNOS_IMUSample input[2],
         memcpy(p->accel_m_s2,s->imu[n].accel_m_s2,sizeof(p->accel_m_s2));
     }
     if(p->source_mask!=3) st->flags|=SRNOS_INS_SINGLE;
+    if(c->seeded && p->source_mask==3 && c->config.lsm_yaw_weight!=0.5f) {
+        /* R maps robot to world. Its third row is world up in robot axes. */
+        const float *up=c->filter.rMat[2];
+        const float *bmi=s->imu[0].gyro_rad_s,*lsm=s->imu[1].gyro_rad_s;
+        float vertical_difference=0;
+        for(unsigned i=0;i<3;++i) vertical_difference+=(lsm[i]-bmi[i])*up[i];
+        /* The secondary ramps from 0 to 0.5 regardless of which IMU returned. */
+        const float ramp=2.0f*p->weights[1u-c->primary];
+        const float shift=ramp*(c->config.lsm_yaw_weight-0.5f)*vertical_difference;
+        for(unsigned i=0;i<3;++i) p->gyro_rad_s[i]+=shift*up[i];
+    }
     if(p->source_mask && !(p->source_mask&~c->calibration_mask)) {
         st->calibrated=true;st->flags&=~SRNOS_INS_UNCALIBRATED;
     }
     if(predicted) st->flags|=SRNOS_INS_PREDICTED;
     if(!c->seeded) {
         invalidate(c);
-        if(heater->enabled&&!heater->thermal_ready&&now-c->thermal_start_us<60000000) {
-            st->phase=SRNOS_INS_WARMUP;memset(&c->window,0,sizeof(c->window));return false;
+        if(c->config.wait_for_thermal_ready && heater->enabled && !heater->thermal_ready) {
+            if(now-c->thermal_start_us<60000000) {
+                st->phase=SRNOS_INS_WARMUP;memset(&c->window,0,sizeof(c->window));return false;
+            }
+            c->warmup_expired=true;st->flags|=SRNOS_INS_WARMUP_TIMEOUT;
         }
-        if(heater->enabled&&!heater->thermal_ready) {c->warmup_expired=true;st->flags|=SRNOS_INS_WARMUP_TIMEOUT;}
         st->phase=SRNOS_INS_OBSERVING;
         if(!selected||predicted) {memset(&c->window,0,sizeof(c->window));return false;}
         if(observe(&c->window,p->accel_m_s2,p->gyro_rad_s,now)&&c->window.count>=100&&now-c->window.start_us>=500000) {

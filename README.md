@@ -62,6 +62,7 @@ cmake --build --preset Debug
 |---|---|
 | **接 VT03/VT13 图传遥控器** | 921600、8N1。只接收摇杆、档位、键鼠时开启 RX；需要双向自定义数据或自动回传遥测时，再开启 TX 和 VideoLink。[遥控接入](Source/Services/RemoteControl/README.md#vt03vt13-接入) · [双向图传](Source/Services/VideoLink/README.md) |
 | 接 DR16、WFLY W.Bus 或 VT02/VT12 | DR16 提供摇杆和键鼠，W.Bus 提供原始通道与可选校准，VT02/VT12 支持键鼠及 A5 自定义数据。[DR16 与串口配置](Examples/PrototypeBindings/README.md) · [W.Bus](Source/Services/RemoteControl/WBus/README.md) · [VT02/VT12](Docs/VT02VT12.md) |
+| 通过 FDCAN 连接第二块板 | [RouterLink v5](Docs/FDCANRouter.md) 支持主控、路由板和关闭三种编译配置。默认关闭。 |
 | 接 CAN 电机或使用原始 CAN FD | 四路 CAN 在启动时分别选择 Classic 或 FD。现有电机适配器使用 Classic 1 Mbit/s。[电机型号与示例](Source/Devices/Motors/README.md) · [CAN](Source/IO/CAN/README.md) · [FD 示例](Examples/CANFD/README.md) |
 | 接串口协议、裁判系统或 RS485 设备 | 配置物理端口后为它指定一个所有者，应用和内置协议通过同一套通道接口收发。[Serial](Source/IO/Serial/README.md) · [裁判系统](Source/Services/Referee/README.md) · [RS485](Source/IO/RS485/README.md) |
 | 读取输入、处理业务消息 | Input 提供各来源的一致快照和事件，Message 按 service/type 分发，SirinRMT 可携带通道、按键、相对增量或车体系平面速度。[Input](Source/Services/Input/README.md) · [Message](Source/Services/Message/README.md) · [组合示例](Examples/InputMessages/README.md) |

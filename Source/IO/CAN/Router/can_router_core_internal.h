@@ -56,13 +56,15 @@ void SRNOS_CANRouterCoreResetRemote(SRNOS_CANChannel ch);
 /* Owning link worker after closing this adapter/entity's admission gate.
  * Clears only this remote adapter's cached output/feedback and queued TX
  * descriptors. Shared group frames/shadows retain all other adapters' slots.
- * Does not reset the channel, transmit STOP, or clear Link/hardware queues;
+ * Does not reset the channel, transmit STOP, or clear RouterLink/hardware queues;
  * those belong to the caller's entity transition. Registration is frozen. */
 void SRNOS_CANRouterCoreResetRemoteAdapter(SRNOS_CANChannel ch, uint8_t adapter_index);
 /* Before dispatching a remote sample after a source sequence gap. Match the
  * immutable RX descriptor, including payload predicate, and invalidate only
  * matching adapters' feedback baseline; do not clear commands or queues. */
 void SRNOS_CANRouterCoreNoteRxGap(SRNOS_CANChannel ch, const SRNOS_CANFrame *frame);
+/* RouterLink-only injection into a validated physical downstream route. */
+int SRNOS_CANRouterCorePostForwarded(SRNOS_CANChannel ch, const SRNOS_CANFrame *frame, uint32_t ttl_ms);
 void SRNOS_CANRouterCoreNoteRxRejected(SRNOS_CANChannel ch);
 void SRNOS_CAN_FreezeConfiguration(void);
 bool SRNOS_CAN_ConfigurationFrozen(void);

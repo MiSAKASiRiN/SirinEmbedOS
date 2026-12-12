@@ -3,7 +3,7 @@
 #include "can_router_collections.hpp"
 #include "../can_controller_internal.h"
 #include "../can_channel_internal.h"
-#include "../Link/link_internal.h"
+#include "../RouterLink/router_link_internal.h"
 #include "SirinEmbedOS/Config.h"
 #include "../FD/can_fd_internal.h"
 #include "SirinEmbedOS/Core/Memory/MemorySections.h"
@@ -166,7 +166,7 @@ static SRNOS_CANRouterCtx *bindStorage(RouterStorage<A, G, R, Q> &storage)
 SRNOS_ITCM_BSS static SRNOS::CAN::Detail::RouterStorage<SRNOS_CAN_ROUTER_MAX_ADAPTERS,
     SRNOS_CAN_ROUTER_GROUP_SHADOWS, SRNOS_CAN_ROUTER_ROUTE_CAPACITY,
     SRNOS_CAN_ROUTER_ONESHOT_Q_LEN> s_local[SRNOS_CAN_CONTROLLER_COUNT];
-#if SRNOS_CAN_ROUTER_CLIENT_ENABLE
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 static SRNOS::CAN::Detail::RouterStorage<SRNOS_CAN_REMOTE_MAX_ADAPTERS,
     SRNOS_CAN_REMOTE_GROUP_SHADOWS, SRNOS_CAN_REMOTE_ROUTE_CAPACITY,
     SRNOS_CAN_REMOTE_ONESHOT_Q_LEN> s_remote[3];
@@ -229,7 +229,7 @@ static SRNOS_CANRouterCtx *ctx_of(SRNOS_CANChannel ch, bool create)
         if (!storage.context.adapters.data && !s_configuration_frozen) SRNOS::CAN::Detail::bindStorage(storage);
         return &storage.context;
     }
-#if SRNOS_CAN_ROUTER_CLIENT_ENABLE
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     SRNOS_CANChannelInfo info;
     if (!SRNOS_CANChannelGetInfo(ch, &info) || info.location != SRNOS_CAN_CHANNEL_REMOTE ||
         info.access != SRNOS_CAN_CHANNEL_AVAILABLE) return nullptr;
@@ -249,6 +249,7 @@ extern "C" bool SRNOS_CANRouterCoreHasRegistrations(SRNOS_CANChannel ch)
     return ctx && (ctx->adapter_count || ctx->routes.count || ctx->oneshot.depth);
 }
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 /* Startup-only walk over the immutable registration metadata. A raw remote
  * subscription has no entity/rate declaration and cannot be exported safely. */
 extern "C" bool SRNOS_CANRouterCoreVisitRemoteDescriptors(
@@ -311,6 +312,7 @@ extern "C" bool SRNOS_CANRouterCoreVisitRemoteStops(SRNOS_CANRouterStopVisitor v
     return true;
 }
 
+#endif
 extern "C" bool SRNOS_CANRouterCoreConfigurationCompatible(SRNOS_CANChannel ch, const SRNOS_CANControllerConfig *config)
 {
     const auto *ctx=ctx_of(ch);
@@ -604,6 +606,7 @@ static int post_oneshot(SRNOS_CANChannel ch,
     if (!prepare_frame(&copy)) {
         return -1;
     }
+    if (!SRNOS_CANRouterLinkFilterTransmitFrame(ch, &copy)) return SRNOS_CAN_NOT_READY;
     if (ttl_ms == 0u) {
         ttl_ms = SRNOS_CAN_ROUTER_ONESHOT_DEFAULT_TTL_MS;
     }
@@ -611,7 +614,7 @@ static int post_oneshot(SRNOS_CANChannel ch,
     const uint32_t now_ms = router_now_ms(ch);
     enter_critical();
     /* Serialize with fault queue clearing after READY has been withdrawn. */
-    if (!SRNOS_CANLinkReadyForChannel(ch)) {
+    if (!SRNOS_CANRouterLinkReadyForChannel(ch)) {
         exit_critical();
         return SRNOS_CAN_NOT_READY;
     }
@@ -644,9 +647,22 @@ extern "C" int SRNOS_CANRouterPostOneshot(SRNOS_CANChannel ch,
 {
     const int access = SRNOS_CANChannelCheckClassic(ch, false);
     if (access) return access;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_ROUTER
+    if (SRNOS_CANRouterLinkOwnsDownstream(ch)) return SRNOS_CAN_RESERVED;
+#endif
     if (SRNOS_CANChannelIsRemote(ch) &&
-        (!SRNOS_CANLinkReadyForChannel(ch) || !backend_of(ch))) return SRNOS_CAN_NOT_READY;
+        (!SRNOS_CANRouterLinkReadyForChannel(ch) || !backend_of(ch))) return SRNOS_CAN_NOT_READY;
     return post_oneshot(ch, frame, priority, ttl_ms);
+}
+
+extern "C" int SRNOS_CANRouterCorePostForwarded(SRNOS_CANChannel ch,
+                                             const SRNOS_CANFrame *frame,
+                                             uint32_t ttl_ms)
+{
+    const int access = SRNOS_CANChannelCheckClassic(ch, false);
+    if (access) return access;
+    if (SRNOS_CANChannelIsRemote(ch)) return -1;
+    return post_oneshot(ch, frame, 0u, ttl_ms);
 }
 
 extern "C" void SRNOS_CANRouterCoreNoteRxWake(SRNOS_CANChannel ch, bool by_isr)
@@ -727,7 +743,10 @@ extern "C" void SRNOS_CANRouterCoreOnRxFrame(SRNOS_CANChannel ch,
     }
 
     ctx->stats.rx_pops++;
-    if (!SRNOS_CANLinkReadyForChannel(ch)) {
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_ROUTER
+    if (!SRNOS_CANChannelIsRemote(ch)) SRNOS_CANRouterLinkObserveClassic(ch, &copy, now_ms);
+#endif
+    if (!SRNOS_CANRouterLinkReadyForChannel(ch)) {
         ctx->stats.rx_dropped++;
         return;
     }
@@ -761,7 +780,7 @@ static bool backend_try_accept(SRNOS_CANRouterCtx *ctx,
                                SRNOS_CANRouterTxClass tx_class)
 {
     const SRNOS_CANRouterBackendOps *backend = backend_of(ch);
-    if (!backend || !backend->try_push || !frame || !SRNOS_CANLinkReadyForChannel(ch)) {
+    if (!backend || !backend->try_push || !frame || !SRNOS_CANRouterLinkCanTransmitFrame(ch, frame)) {
         return false;
     }
 
@@ -785,7 +804,9 @@ static bool backend_try_accept(SRNOS_CANRouterCtx *ctx,
         return false;
     }
 
-    if (!SRNOS_CANLinkReadyForChannel(ch)) return false;
+    /* get_tx_free may yield in an external backend. Recheck the actual frame:
+     * while stopping, only the frozen downstream stop whitelist may pass. */
+    if (!SRNOS_CANRouterLinkFilterTransmitFrame(ch, &copy)) return false;
     const bool ok = backend->try_push(ch, &copy, tx_class);
     if (!ok) {
         ctx->stats.tx_backend_busy++;
@@ -1052,7 +1073,7 @@ static bool drain_adapter_urgent(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, u
             continue;
         }
 
-        if (!SRNOS_CANLinkReadyForChannel(ch)) return false;
+        if (!SRNOS_CANRouterLinkReadyForChannel(ch)) return false;
         memset(items, 0, sizeof(ctx->tx_scratch.items));
         const size_t n = adapter.ops.poll_tx(adapter.obj,
                                              SRNOS_CAN_TX_KIND_URGENT,
@@ -1143,7 +1164,7 @@ static void drain_periodic(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_
             continue;
         }
 
-        if (!SRNOS_CANLinkReadyForChannel(ch)) return;
+        if (!SRNOS_CANRouterLinkReadyForChannel(ch)) return;
         memset(items, 0, sizeof(ctx->tx_scratch.items));
         const size_t n = adapter.ops.poll_tx(adapter.obj,
                                              SRNOS_CAN_TX_KIND_PERIODIC,
@@ -1197,7 +1218,7 @@ static void drain_periodic(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_
 
 extern "C" void SRNOS_CANRouterCoreDrainTx(SRNOS_CANChannel ch, uint32_t now_ms)
 {
-    if(SRNOS_CANChannelCheckClassic(ch, false) || !SRNOS_CANLinkReadyForChannel(ch))return;
+    if(SRNOS_CANChannelCheckClassic(ch, false) || !SRNOS_CANRouterLinkReadyForChannel(ch))return;
     SRNOS_CANRouterCtx *ctx = ctx_of(ch);
     if (!ctx) {
         return;
@@ -1252,7 +1273,9 @@ struct SRNOS_CANTxCursor {
     bool tick_valid;
     adapter_entry_t adapter;
 };
-static SRNOS_CANTxCursor s_step[SRNOS_CAN_CONTROLLER_COUNT * 2u];
+static constexpr unsigned cursor_count = SRNOS_CAN_CONTROLLER_COUNT *
+    (SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER ? 2u : 1u);
+static SRNOS_CANTxCursor s_step[cursor_count];
 /* The link withdraws READY before clearing. The physical worker may hold a
  * copied item; backend_try_accept checks READY again before the submission.
  * Sequence numbers deliberately survive a clear to prevent slot ABA. */
@@ -1273,9 +1296,10 @@ extern "C" void SRNOS_CANRouterCoreClearQueued(SRNOS_CANChannel ch)
     exit_critical();
 }
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 extern "C" void SRNOS_CANRouterCoreResetRemote(SRNOS_CANChannel ch)
 {
-    if (!SRNOS_CANChannelIsRemote(ch) || SRNOS_CANLinkReadyForChannel(ch)) return;
+    if (!SRNOS_CANChannelIsRemote(ch) || SRNOS_CANRouterLinkReadyForChannel(ch)) return;
     auto *ctx = ctx_of(ch);
     if (!ctx) return;
     SRNOS_CANRouterCoreClearQueued(ch);
@@ -1288,6 +1312,7 @@ extern "C" void SRNOS_CANRouterCoreResetRemote(SRNOS_CANChannel ch)
     }
 }
 
+#endif
 extern "C" void SRNOS_CANRouterCoreClearForwardedRoute(SRNOS_CANChannel ch,
                                                       const SRNOS_CANRouteDescriptor *route)
 {
@@ -1327,6 +1352,7 @@ extern "C" void SRNOS_CANRouterCoreClearForwardedRoute(SRNOS_CANChannel ch,
     exit_critical();
 }
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 extern "C" void SRNOS_CANRouterCoreResetRemoteAdapter(SRNOS_CANChannel ch,
                                                      uint8_t adapter_index)
 {
@@ -1380,10 +1406,11 @@ extern "C" void SRNOS_CANRouterCoreNoteRxGap(SRNOS_CANChannel ch, const SRNOS_CA
     }
 }
 
+#endif
 extern "C" bool SRNOS_CANRouterCoreStepTx(SRNOS_CANChannel ch,uint32_t now_ms)
 {
     auto *ctx=ctx_of(ch);
-    if(!ctx || SRNOS_CANChannelCheckClassic(ch, false) != 0 || !SRNOS_CANLinkReadyForChannel(ch))return false;
+    if(!ctx || SRNOS_CANChannelCheckClassic(ch, false) != 0 || !SRNOS_CANRouterLinkReadyForChannel(ch))return false;
     const unsigned cursor_index = SRNOS_CANChannelIsRemote(ch) ?
         SRNOS_CAN_CONTROLLER_COUNT + ch - SRNOS_CAN_CH_REMOTE1 : ch - 1u;
     auto &s=s_step[cursor_index];
@@ -1466,7 +1493,7 @@ rescan:
         if(!entry.ops.poll_tx || (s.phase==2 && !time_reached(now_ms,entry.next_due_ms)))continue;
         if(s.phase==2)entry.next_due_ms=now_ms+entry.period_ms;
         s.adapter=entry;
-        if (!SRNOS_CANLinkReadyForChannel(ch)) return false;
+        if (!SRNOS_CANRouterLinkReadyForChannel(ch)) return false;
         size_t n=entry.ops.poll_tx(entry.obj,kind,ctx->tx_scratch.items,SRNOS_CAN_ROUTER_POLL_TX_MAX,s.cycle_ms);
         s.item_count=(uint8_t)(n>SRNOS_CAN_ROUTER_POLL_TX_MAX?SRNOS_CAN_ROUTER_POLL_TX_MAX:n);
     }

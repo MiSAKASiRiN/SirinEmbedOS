@@ -50,7 +50,6 @@ set(SRNOS_SERVICES_SOURCES
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_core.c"
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_service.c"
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_snapshot.c"
-  "${CMAKE_CURRENT_LIST_DIR}/INS/ins_link.c"
   "${CMAKE_CURRENT_LIST_DIR}/INS/ins_heater.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/ins_telemetry.c"
   "${CMAKE_CURRENT_LIST_DIR}/Logging/Log.c"
@@ -89,3 +88,7 @@ set(SRNOS_SERVICES_PRIVATE_INCLUDES
   "${_srnos_usb}/Class/CDC_ACM/Inc")
 
 include("${CMAKE_CURRENT_LIST_DIR}/Network/component.cmake")
+
+if(NOT SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE STREQUAL "OFF")
+  list(APPEND SRNOS_SERVICES_SOURCES "${CMAKE_CURRENT_LIST_DIR}/INS/ins_router_link.c")
+endif()

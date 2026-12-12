@@ -2,6 +2,44 @@
 
 父项目在一处实现 `SRNOS_ApplicationConfigure(SRNOS_SystemConfig *config)`。进入回调时，SDK 已经填入本板默认配置。应用只覆盖自己使用的字段：电机接哪一路 CAN、各 UART 接什么设备、启用哪些协议、注册哪些业务任务。固定板卡的 HAL、DMA、IRQ 和 RTOS 初始化由 SDK 完成。父项目构建模板见 [QuickStart](../QuickStart.md#创建父项目)。
 
+使用双板通信前，在父工程 CMake 的 `add_subdirectory` 之前设置 `SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE` 为 `MASTER` 或 `ROUTER`。默认 `OFF`。详见 [RouterLink 编译角色](FDCANRouter.md#编译角色)。[INS 参数](INS.md#配置和读取) 通过启动回调内的 `config->ins` 设置。
+
+双板 CAN 资源映射见 [CAN 逻辑通道与链路独占](../Source/IO/CAN/README.md#逻辑通道与板间链路声明)。先声明链路和本地 FD+BRS 配置，再订阅需要复位确认的控制任务并注册远程电机；SDK 在冻结前生成业务、STOP、INS 流与 VT03 包声明合计最多 64 条映射。调度后自动握手，应用启动不等待远程连接；主控消费者先确认当前复位代次，链路才发送 ACTIVATE；消费者不能等待 READY 后才清理。必须查询 `SRNOS_CANRouterLinkGetStatus()` 返回副本中的 `business_ready` 后才提交目标或使能，单看传输 READY 不够。可恢复故障清目标并自动重连同一冻结映射，运行中不改配置；不兼容配置保持关闭。setter 仍可缓存提前写入的值，但 SDK 在业务开放前再次清除，不会自动恢复这些目标。
+
+MASTER 最多登记八个消费者，每个控制任务独立确认当前 reset generation。以下是需集成的 C++17 片段：配置阶段在 `SRNOS_CANRouterLinkConfigure()` 成功后调用 `register_router_link_consumer()`；控制任务每个周期先调用 `router_link_business_allowed()`，false 时不写非零目标或提出使能。实际 PID、状态机和控制目标应在标明位置一并复位。
+
+远程融合姿态另用 `SRNOS_INSConfigureRemote()` 在链路声明后登记 `{period_ms, max_age_ms}`（例如 `{2, 5}`）；Router 启用本地 INS。请求进入同一冻结映射，READY 后才传输。两侧均用 `SRNOS_INSGetAttitudeFrom(source, &attitude)` 读取 `SRNOS_INSAttitude`；旧 getter 仍只读本地。远程 VALID 还要求可用的软件时钟映射与新鲜度，详细例子见 [INS](INS.md#通过-fdcan-router-读取融合姿态)。
+
+```cpp
+#include "SirinEmbedOS/IO/CAN/RouterLink.h"
+#include "SirinEmbedOS/Core/C/Fault.h"
+
+static SRNOS_CANRouterLinkConsumer motion_consumer;
+static float pid_integral;
+static bool enable_requested;
+
+void register_router_link_consumer() {
+    SRNOS_ASSERT(SRNOS_CANRouterLinkSubscribe(&motion_consumer) == SRNOS_CAN_ROUTER_LINK_OK);
+}
+bool router_link_business_allowed() {
+    SRNOS_CANRouterLinkEvent event{};
+    if (SRNOS_CANRouterLinkPollEvent(motion_consumer, &event) &&
+        event.kind == SRNOS_CAN_ROUTER_LINK_EVENT_RESET_REQUIRED) {
+        pid_integral = 0;
+        enable_requested = false;
+        // 在这里清除本任务的其他控制器、机构状态和目标，再确认。
+        (void)SRNOS_CANRouterLinkAcknowledgeReset(motion_consumer, event.generation);
+        return false;
+    }
+    SRNOS_CANRouterLinkStatus status{};
+    return SRNOS_CANRouterLinkGetStatus(&status) && status.business_ready;
+}
+```
+
+初次启动也要求确认；每个任务使用自己的 consumer，旧 generation 确认无效，读取事件不会替其他任务确认。SDK 不在高优先级 CAN worker 调用应用控制回调。重新开放后由应用重新提交目标与使能请求；把非零目标写入复位确认过程会被 SDK 的最后一次清缓存删除。无消费者时确认条件自动满足，并不表示应用控制器已经复位。
+
+远程 VT03/VT13 通过 `remote.vt03_router_port` 请求 Router 的一个真实 UART；Router 固件只设 `remote.vt03_export_enabled=true`，两端均启用 `video_link_enabled`。Router 在启动时预留一套串口队列及同步对象，首次合法握手确定端口后自动启动 921600/8N1 RX/TX，随后冻结；不在 Router 的 `serial[]` 中重复声明该端口。可选 USART1/USART6/UART8/UART9，已占用端口及 UART7 被排除。主控仍使用 `InputFind("vt03")`、VideoLink 和 VIDEO Message API；来源有效性另看 Input 状态，链路 READY 不代表接收机在线。[双向配置与限制](../Source/Services/RemoteControl/README.md#经-router-使用-vt03vt13)
+
 ## 什么时候注册
 
 | 阶段 | 父项目在这里做什么 |
@@ -105,3 +143,12 @@ set(SIRINEMBEDOS_CONFIG_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/Config/sdk_config.h"
 ```
 
 例如 `Config/sdk_config.h` 中的 `#define SRNOS_APP_OBJECT_POOL_BYTES (32U * 1024U)` 选择了默认的应用对象池容量。同一构建内 SDK 与应用共用该配置。增加 FD 通道、消息队列或任务后，启动阶段 SDK 按注册结果复核 `SRNOS_SystemHeapBudget()`；链接 map 用于检查静态段和内存预留，运行余量通过 `SRNOS_KernelGetResources()` 读取。[Kernel 资源预算](../Source/Kernel/README.md#有界资源与预算)
+
+heap_5 默认由 DTCM 64 KiB 和 D1 128 KiB 组成。父项目可在共享配置头中重新分配两区，例如以下配置保持总量 192 KiB，将 12 KiB 预留从 D1 移至 DTCM：
+
+```c
+#define SRNOS_HEAP_DTCM_BYTES (76U * 1024U)
+#define SRNOS_HEAP_D1_BYTES   (116U * 1024U)
+```
+
+这不会增加物理 RAM 或改变应用对象池、服务队列容量。必须检查本固件 DTCM 数据末端与 MSP 下界的间隔、D1 链接余量，以及启动和混合负载下的 heap 状态；不同分区也会改变分配落点与可用连续块。两区均不提供 DMA 分配，UART/以太网 DMA 缓冲仍由板级支撑放在指定的 D2/D3 段。MSP 和 libc arena 是独立保留区，不属于这 192 KiB heap。

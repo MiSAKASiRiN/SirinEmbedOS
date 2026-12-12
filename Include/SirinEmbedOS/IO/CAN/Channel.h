@@ -15,7 +15,7 @@ typedef uint8_t SRNOS_CANChannel;
 typedef enum { SRNOS_CAN_CHANNEL_LOCAL = 0, SRNOS_CAN_CHANNEL_REMOTE = 1 } SRNOS_CANChannelLocation;
 typedef enum {
     SRNOS_CAN_CHANNEL_AVAILABLE = 0,
-    SRNOS_CAN_CHANNEL_LINK_RESERVED = 1,
+    SRNOS_CAN_CHANNEL_ROUTER_LINK_RESERVED = 1,
     SRNOS_CAN_CHANNEL_DISABLED = 2
 } SRNOS_CANChannelAccess;
 typedef struct {

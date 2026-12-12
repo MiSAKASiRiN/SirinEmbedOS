@@ -9,6 +9,9 @@ extern "C" {
 typedef struct {
     bool enabled; /* false keeps sampling/heating, e.g. SensorBringUp. */
     float board_to_robot_wxyz[4];
+    bool wait_for_thermal_ready; /* Wait up to 60 s before observing stillness. */
+    float lsm_yaw_weight; /* 0..1, gyro projection on world up after blending. */
+    float lsm_static_gyro_limit_rad_s; /* 0.001..1, per axis during static calibration. */
 } SRNOS_INSConfig;
 typedef enum {
     SRNOS_INS_DISABLED, SRNOS_INS_PROBING, SRNOS_INS_WARMUP,
@@ -27,7 +30,7 @@ typedef struct {
     uint64_t attitude_us, published_us;
     uint32_t input_sequence[2], input_age_us[2];
     uint8_t source_mask, new_sample_mask;
-    float weights[2];
+    float weights[2]; /* BMI/LSM base blend for accel and gyro perpendicular to world up. */
     /* Hamilton w,x,y,z: ROBOT -> WORLD, WORLD Z up. Euler radians, Rz*Ry*Rx.
      * Yaw starts at zero, is not an absolute heading; quaternion authoritative
      * near Euler pitch +/- pi/2. Acceleration is specific force INCLUDING g. */
@@ -82,7 +85,7 @@ typedef struct {
     uint32_t age_us, uncertainty_us, packet_crc;
     uint32_t received_samples, rejected_samples, reset_count, time_clamps;
 } SRNOS_INSRemoteStatus;
-/* Startup only, after declaring a MASTER CAN Link and before configuration
+/* Startup only, after declaring a MASTER RouterLink and before configuration
  * freezes. Copies the request; an identical repeated request is idempotent.
  * Does not enable local fusion or change local sensor/heater configuration. */
 bool SRNOS_INSConfigureRemote(const SRNOS_INSRemoteConfig *config);
@@ -94,7 +97,7 @@ bool SRNOS_INSConfigureRemote(const SRNOS_INSRemoteConfig *config);
  * reported uncertainty and max_age budget is clamped to receive time. Original Router times are
  * retained in RemoteStatus. epoch is a local proxy epoch: new sessions or a
  * changed source epoch advance it. Source sequence is preserved, so decimation
- * is visible. Unknown source or NULL returns false; unready configured data
+ * is visible. Outside MASTER, a ROUTER read returns false. Unready configured data
  * returns true with VALID cleared. Existing Snapshot/Status getters stay LOCAL. */
 bool SRNOS_INSGetAttitudeFrom(SRNOS_INSSource source, SRNOS_INSAttitude *out);
 /* Receiver diagnostics only. age_us=UINT32_MAX if time cannot be mapped.

@@ -5,7 +5,7 @@
 #include "IO/CAN/Native/fdcan_internal.h"
 #include "../can_controller_internal.h"
 #include "../FD/can_fd_internal.h"
-#include "../Link/link_internal.h"
+#include "../RouterLink/router_link_internal.h"
 #include "../can_channel_internal.h"
 #include "cmsis_os2.h"
 #include "stm32h7xx_hal.h"
@@ -62,10 +62,18 @@ static bool SRNOS_NativeCANBackendTryPush(SRNOS_CANChannel ch,
         return false;
     }
 
-    if (frame->flags & SRNOS_CAN_FRAME_FLAG_EXT) {
-        return SRNOS_FDCANTxPushExt(ch, frame->id, frame->data, frame->dlc);
+    /* Make the final READY check and nonblocking hardware admission atomic
+     * against the link worker withdrawing READY and aborting pending frames. */
+    taskENTER_CRITICAL();
+    bool accepted = false;
+    SRNOS_CANFrame copy=*frame;
+    if (SRNOS_CANRouterLinkFilterTransmitFrame(ch, &copy)) {
+        accepted = (copy.flags & SRNOS_CAN_FRAME_FLAG_EXT) ?
+            SRNOS_FDCANTxPushExt(ch, copy.id, copy.data, copy.dlc) :
+            SRNOS_FDCANTxPush(ch, (uint16_t)copy.id, copy.data, copy.dlc);
     }
-    return SRNOS_FDCANTxPush(ch, (uint16_t)frame->id, frame->data, frame->dlc);
+    taskEXIT_CRITICAL();
+    return accepted;
 }
 
 /* Notification index 0 belongs to this SDK worker; managed-thread control
@@ -116,7 +124,9 @@ extern "C" void SRNOS_NativeCANBackendEnsureBound(SRNOS_CANChannel ch)
 
 extern "C" void SRNOS_FDCANOnTxEvent(uint8_t bus)
 {
-    SRNOS_CANLinkNoteTxComplete(bus);
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+    SRNOS_CANRouterLinkNoteTxComplete(bus);
+#endif
     if (SRNOS_CANControllerIsFD(bus)) SRNOS_CANFDCoreNoteTxComplete(bus);
     else SRNOS_CANRouterCoreNoteTxComplete(bus);
 }
@@ -147,8 +157,10 @@ extern "C" void SRNOS_NativeCANTxRouterWorker(void *argument)
         uint32_t delay=SRNOS_CANControllerIsFD(ch) ? SRNOS_CANFDCoreNextTxWait(ch,now) :
                                                   SRNOS_CANRouterCoreNextTxWait(ch,now);
         uint32_t recovery=SRNOS_FDCANNextServiceWait(ch,now);
-        uint32_t link_wait=SRNOS_CANLinkNextWait(ch,now);
-        if(link_wait<delay) delay=link_wait;
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+        uint32_t router_link_wait=SRNOS_CANRouterLinkNextWait(ch,now);
+        if(router_link_wait<delay) delay=router_link_wait;
+#endif
         if(recovery<delay) delay=recovery;
         uint32_t flags=0;
         (void)xTaskNotifyWait(0,UINT32_MAX,&flags,wait_ticks(delay));
@@ -159,8 +171,13 @@ extern "C" void SRNOS_NativeCANTxRouterWorker(void *argument)
         (void)SRNOS_FDCANService(ch,now);
         /* Expiry and adapter ticks continue during recovery; the backend
          * rejects hardware submissions until recovery is confirmed. */
-        if (SRNOS_CANChannelIsLink(ch)) SRNOS_CANLinkService(ch,now);
-        else if (SRNOS_CANControllerIsFD(ch)) SRNOS_CANFDCoreDrainTx(ch,now);
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+        if (SRNOS_CANChannelIsRouterLink(ch)) {
+            SRNOS_CANRouterLinkService(ch,now);
+            return;
+        }
+#endif
+        if (SRNOS_CANControllerIsFD(ch)) SRNOS_CANFDCoreDrainTx(ch,now);
         else SRNOS_CANRouterCoreDrainTx(ch,now);
     };
     SRNOS_KernelRunCpp(step,wait,0,false);

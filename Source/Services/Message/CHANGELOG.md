@@ -4,6 +4,11 @@
 
 - 加入按来源清理操作，供主控 VT 链路断线与换代使用。
 
+## Unreleased — 2026-12-01 Router 会话清理
+
+- 增加私有按精确 transport/endpoint 清理 FIFO/LATEST 的入口，供远程会话故障丢弃尚未消费的 VIDEO 消息；混合来源消息保持相对顺序，计入 dropped，不修改注册、容量或其他来源，也不能撤回已执行的 handler。
+- 主机严格告警与 ASan/UBSan 覆盖绕回满队列、混合 HOST/VIDEO、不同 endpoint、LATEST、handler 不重复调用及清理后恢复完整容量；测试仅保留在本地忽略目录。板端集成结果见根记录。
+
 ## Unreleased - VT02/VT12（2026-11-01）
 
 - 按官方 2024 V1.6.4 增加 115200/8N1 的旧图传 A5 RX；0304 发布独立键鼠 Input，0302 原样送独立 VT02 Message transport。与裁判常规链路、VT03/13 互不混用。

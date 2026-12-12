@@ -1,5 +1,6 @@
 #include "imu_calibration_internal.h"
 #include "SirinEmbedOS/Kernel/Thread.h"
+#include "SirinEmbedOS/Kernel/System.h"
 #include "thread_internal.h"
 #include "stm32h7xx.h"
 #include "cmsis_os2.h"
@@ -44,7 +45,7 @@ static uint32_t remaining(uint32_t started,uint32_t maximum) {
     uint32_t left=SRNOS_IMU_STATIC_TOTAL_MS-elapsed;return left<maximum?left:maximum;
 }
 /* Keep sample/health locals off the EEPROM call chain on the 2 KiB HostCmd stack. */
-static __attribute__((noinline)) SRNOS_IMUStaticResult observe(unsigned id,SRNOS_StaticAccumulator *a) {
+static __attribute__((noinline)) SRNOS_IMUStaticResult observe(unsigned id,SRNOS_StaticAccumulator *a,float gyro_limit) {
     SRNOS_IMUSample sample;SRNOS_SensorStatus health;
     if(!SRNOS_SensorGetIMU((SRNOS_SensorId)id,&sample) ||
        !SRNOS_SensorGetStatus((SRNOS_SensorId)id,&health))return SRNOS_IMU_STATIC_SENSOR_ERROR;
@@ -63,7 +64,7 @@ static __attribute__((noinline)) SRNOS_IMUStaticResult observe(unsigned id,SRNOS
     float norm=0;
     for(unsigned i=0;i<3;i++) {
         if(!isfinite(sample.gyro_rad_s[i]) || !isfinite(sample.accel_m_s2[i]))return SRNOS_IMU_STATIC_SENSOR_ERROR;
-        if(fabsf(sample.gyro_rad_s[i])>SRNOS_IMU_STATIC_GYRO_LIMIT)return SRNOS_IMU_STATIC_MOVING;
+        if(fabsf(sample.gyro_rad_s[i])>gyro_limit)return SRNOS_IMU_STATIC_MOVING;
         norm+=sample.accel_m_s2[i]*sample.accel_m_s2[i];
     }
     if(norm<8.8f*8.8f || norm>10.8f*10.8f)return SRNOS_IMU_STATIC_MOVING;
@@ -99,6 +100,8 @@ SRNOS_IMUStaticResult SRNOS_IMUCalibrationRunStatic(uint8_t mask,SRNOS_IMUStatic
     *out=(SRNOS_IMUStaticStatus){.requested_mask=mask,.failed_sensor=UINT8_MAX,.phase=SRNOS_IMU_STATIC_FAILED};
     if(!mask || (mask&~SRNOS_IMU_CALIBRATION_BOTH_MASK))return out->result=SRNOS_IMU_STATIC_INVALID;
     if(!SRNOS_KernelTaskContext() || __get_PRIMASK() || __get_BASEPRI())return out->result=SRNOS_IMU_STATIC_CONTEXT;
+    const SRNOS_SystemConfig *config=SRNOS_SystemGetConfig();
+    if(!config)return out->result=SRNOS_IMU_STATIC_NOT_READY;
     SRNOS_IMUCalibrationStatus cal;
     if(!SRNOS_IMUCalibrationGetStatus(&cal) || !cal.startup_resolved)return out->result=SRNOS_IMU_STATIC_NOT_READY;
     SRNOS_StorageStatus gate=SRNOS_IMUCalibrationBeginSave();
@@ -124,7 +127,8 @@ SRNOS_IMUStaticResult SRNOS_IMUCalibrationRunStatic(uint8_t mask,SRNOS_IMUStatic
         if(!remaining(started,1)) {out->result=SRNOS_IMU_STATIC_TIMEOUT;return finish(out,started);}
         out->result=thermal_health();if(out->result!=SRNOS_IMU_STATIC_OK)return finish(out,started);
         for(unsigned i=0;i<2;i++)if(mask&(1u<<i)) {
-            out->result=observe(i,&accum[i]);out->samples[i]=accum[i].count;
+            float limit=i==SRNOS_SENSOR_LSM6DS3 ? config->ins.lsm_static_gyro_limit_rad_s : SRNOS_IMU_STATIC_GYRO_LIMIT;
+            out->result=observe(i,&accum[i],limit);out->samples[i]=accum[i].count;
             if(out->result!=SRNOS_IMU_STATIC_OK) {out->failed_sensor=(uint8_t)i;return finish(out,started);}
         }
         out->elapsed_ms=SRNOS_TimeMs()-started;

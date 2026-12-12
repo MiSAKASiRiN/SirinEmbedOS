@@ -68,17 +68,34 @@ bool SRNOS_FDCANStartAll(void);
 /* Start/stop single bus (bus = 1/2/3). */
 bool SRNOS_FDCANStart(uint8_t bus);
 void SRNOS_FDCANStop(uint8_t bus);
-/* Nonblocking cancellation request. Link fault path only; an in-progress
+/* Nonblocking cancellation request. RouterLink fault path only; an in-progress
  * wire frame cannot be recalled. No restart or timing change. */
 void SRNOS_FDCANAbortPending(uint8_t bus);
 /* Read-only TXBRP snapshot, including while stopped/recovering. A false result
  * is not a delivery acknowledgement. Invalid buses also return false. */
 bool SRNOS_FDCANHasPending(uint8_t bus);
+/* Native Classic bus maintenance only (bus 1..3), task context. The caller
+ * holds the CAN BASEPRI guard, closes ordinary channel admission, clears old
+ * software work and confirms all old TXBRP bits clear before probing. It must
+ * retain exclusive TX ownership until completion or abort is confirmed.
+ * TryTxProbe copies one frame into hardware and returns its single buffer bit
+ * in token. True means admitted, not transmitted. False writes token=0 and
+ * does not prove the hardware empty; poll HasPending after abort/failure.
+ * ProbeCompleted is true only for this buffer's TXBTO with TXBRP clear: actual
+ * successful CAN transmission, not device feedback or actuator execution.
+ * Cancellation alone is not success. Tokens are invalid after reset, aborted
+ * maintenance, or buffer reuse; no generation is encoded in a buffer bit.
+ * The caller owns timeouts/backoff and must wait for cancellation completion
+ * before retrying. No timing/configuration change, allocation or CAN4 SPI. */
+bool SRNOS_FDCANTryTxProbe(uint8_t bus, const SRNOS_CANFrame *frame, uint32_t *token);
+bool SRNOS_FDCANProbeCompleted(uint8_t bus, uint32_t token);
 /* TX worker only. Recovery never changes the frozen bit timing or filters.
  * Three attempts, each with 100 ms backoff and bounded hardware confirmation;
  * ordinary controllers remain latched after failure. No recovery in ISR. */
 bool SRNOS_FDCANService(uint8_t bus, uint32_t now_ms);
-/* Link runtime only, under the CAN BASEPRI guard on its reserved controller.
+/* RouterLink runtime only, for its own controller or frozen native downstream
+ * resources. Caller enforces that ownership; ordinary CAN never calls this.
+ * Caller holds the short CAN BASEPRI guard to exclude the downstream worker.
  * After recovery exhausts three attempts, re-arm no earlier than 250 ms later.
  * Returns true only when re-armed; next Service performs the normal recovery.
  * No HAL I/O, configuration changes, or retry of a failed startup profile. */

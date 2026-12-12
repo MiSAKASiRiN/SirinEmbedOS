@@ -9,6 +9,7 @@
 
 namespace SRNOS::Devices {
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 struct Detail::DJI_C620CanAdapter {
     static void reset(void* obj) {
         if (!obj) return;
@@ -36,6 +37,7 @@ struct Detail::DJI_C620CanAdapter {
         return true;
     }
 };
+#endif
 
 
 // ---- 映射规则（型号绑定单一事实来源）----
@@ -84,10 +86,16 @@ void DJI_C620::onRxFeedback(const CANFrame& f, uint32_t now_ms) {
     next.online = true;
 
     const Detail::StateGuard guard;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     next.prev_angle_raw = transport_baseline_invalid_ ? next.mech_angle_raw : state_.mech_angle_raw;
     next.prev_speed_raw = transport_baseline_invalid_ ? next.speed_raw : state_.speed_raw;
     next.prev_iq_raw = transport_baseline_invalid_ ? next.iq_raw : state_.iq_raw;
     transport_baseline_invalid_ = false;
+#else
+    next.prev_angle_raw = state_.mech_angle_raw;
+    next.prev_speed_raw = state_.speed_raw;
+    next.prev_iq_raw = state_.iq_raw;
+#endif
     state_ = next;
 }
 
@@ -221,6 +229,7 @@ void c620_tick(void* obj, uint32_t now_ms) {
     static_cast<DJI_C620*>(obj)->tick(now_ms);
 }
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 bool c620_describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
     if (!obj || !out || index > 1u) return false;
     const auto* motor = static_cast<const DJI_C620*>(obj);
@@ -241,6 +250,7 @@ bool c620_describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
     return true;
 }
 
+#endif
 const SRNOS_CANAdapterOps s_c620_can_ops = {
     c620_rx_filter_count,
     c620_rx_filter_at,
@@ -248,10 +258,12 @@ const SRNOS_CANAdapterOps s_c620_can_ops = {
     c620_poll_tx,
     nullptr,
     c620_tick,
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     c620_describe,
     Detail::DJI_C620CanAdapter::reset,
     Detail::DJI_C620CanAdapter::gap,
     Detail::DJI_C620CanAdapter::stop,
+#endif
 };
 } // namespace
 

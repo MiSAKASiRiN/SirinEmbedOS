@@ -10,7 +10,7 @@
 #include "Services/Message/message_internal.h"
 #include "Services/Blackbox/blackbox_internal.h"
 #include "Services/RemoteControl/remote_internal.h"
-#include "Services/RemoteControl/vt03_link_internal.h"
+#include "Services/RemoteControl/vt03_router_link_internal.h"
 #include "Services/Referee/referee_internal.h"
 #include "Services/Logging/logging_internal.h"
 #include "Services/VideoLink/video_link_internal.h"
@@ -36,6 +36,9 @@ void SRNOS_SystemConfigDefaults(SRNOS_SystemConfig *c)
     c->network.address[0]=192; c->network.address[1]=168; c->network.address[2]=1; c->network.address[3]=50;
     c->network.netmask[0]=c->network.netmask[1]=c->network.netmask[2]=255;
     c->ins.enabled=true;
+    c->ins.wait_for_thermal_ready=true;
+    c->ins.lsm_yaw_weight=0.5f;
+    c->ins.lsm_static_gyro_limit_rad_s=0.10f;
     c->ins.board_to_robot_wxyz[0]=1;
     c->sensors.lsm_enabled=c->sensors.lis_enabled=c->sensors.spa_enabled=true;
     c->sensors.heater_enabled=true;
@@ -74,10 +77,19 @@ uint32_t SRNOS_SystemHeapBudget(const SRNOS_SystemConfig *c)
     bytes += SRNOS_SystemMonitorHeapBudget(c->system_monitor_enabled);
     bytes += SRNOS_NetworkHeapBudget(&c->network);
     bytes += SRNOS_EthernetHeapBudget(c->ethernet.enabled);
-    bytes += SRNOS_SerialHeapBudget(c->serial_count);
-    bytes += SRNOS_RemoteControlHeapBudget(c->remote.dr16_port || c->remote.vt03_port ||
-        c->remote.wbus_port || c->remote.vt02_port || c->messages.uart_port ||
-        c->remote.vt03_router_port);
+    size_t serial_count = c->serial_count;
+    bool input_worker = c->remote.dr16_port || c->remote.vt03_port || c->remote.wbus_port ||
+        c->remote.vt02_port || c->messages.uart_port;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
+    input_worker |= c->remote.vt03_router_port != SRNOS_SERIAL_NONE;
+#elif SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_ROUTER
+    if (c->remote.vt03_export_enabled) {
+        ++serial_count;
+        input_worker = true;
+    }
+#endif
+    bytes += SRNOS_SerialHeapBudget(serial_count);
+    bytes += SRNOS_RemoteControlHeapBudget(input_worker);
     bytes += SRNOS_RefereeHeapBudget(c->referee_port != SRNOS_SERIAL_NONE);
     bool rs485_configured = false;
     for (size_t i=0; i<c->serial_count; ++i)
@@ -131,9 +143,23 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
         !c->remote.offline_ms || c->remote.offline_ms > 60000 ||
         (c->remote.sirinrmt_transports & ~15u) ||
         !SRNOS_BlackboxConfigValid(&c->blackbox)) return SRNOS_SYSTEM_INVALID;
-    if (!SRNOS_CANLinkControllersValid(c->can)) return SRNOS_SYSTEM_CONFLICT;
-    if(!SRNOS_VT03LinkConfigValid(&c->remote) || (c->remote.video_link_enabled&&!c->remote.vt03_port&&
-       !c->remote.vt03_router_port))return SRNOS_SYSTEM_INVALID;
+    if (!SRNOS_CANRouterLinkControllersValid(c->can)) return SRNOS_SYSTEM_CONFLICT;
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+    if(!SRNOS_VT03RouterLinkConfigValid(&c->remote) || (c->remote.video_link_enabled&&!c->remote.vt03_port&&
+       !c->remote.vt03_router_port&&!c->remote.vt03_export_enabled))return SRNOS_SYSTEM_INVALID;
+#else
+    if(c->remote.video_link_enabled && !c->remote.vt03_port)return SRNOS_SYSTEM_INVALID;
+#endif
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_ROUTER
+    if(c->remote.vt03_export_enabled) {
+        uint8_t available=0x1bu; /* USART1/6, UART8/9; UART7 is fixed RS485. */
+        for(size_t i=0;i<c->serial_count;++i) {
+            const SRNOS_SerialPortId port=c->serial[i].port;
+            if(port>SRNOS_SERIAL_NONE && port<SRNOS_SERIAL_PORT_COUNT)available&=(uint8_t)~(1u<<((unsigned)port-1u));
+        }
+        if(!available)return SRNOS_SYSTEM_CONFLICT;
+    }
+#endif
     if((c->messages.host_enabled&&!c->sirin_link_enabled)||
        (c->messages.udp_port&&!c->network.enabled)||
        ((c->remote.sirinrmt_transports&SRNOS_MESSAGE_HOST)&&!c->messages.host_enabled)||
@@ -159,6 +185,9 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
     if (c->usb_ecm_enabled && (!c->usb_ecm_identity.vendor_id || !c->usb_ecm_identity.product_id ||
         !usb_string_valid(c->usb_ecm_identity.manufacturer) || !usb_string_valid(c->usb_ecm_identity.product)))
         return SRNOS_SYSTEM_INVALID;
+    if(!isfinite(c->ins.lsm_yaw_weight) || c->ins.lsm_yaw_weight<0 || c->ins.lsm_yaw_weight>1 ||
+       !isfinite(c->ins.lsm_static_gyro_limit_rad_s) || c->ins.lsm_static_gyro_limit_rad_s<0.001f ||
+       c->ins.lsm_static_gyro_limit_rad_s>1)return SRNOS_SYSTEM_INVALID;
     double qnorm=0;
     for(unsigned i=0;i<4;i++) {
         if(!isfinite(c->ins.board_to_robot_wxyz[i])) return SRNOS_SYSTEM_INVALID;

@@ -1,6 +1,6 @@
 #include "thread_internal.h"
 #include "remote_internal.h"
-#include "vt03_link_internal.h"
+#include "vt03_router_link_internal.h"
 #include "SirinEmbedOS/Services/RemoteControl/Startup.h"
 #include "SirinEmbedOS/Services/RemoteControl/DR16/DR16.h"
 #include "SirinEmbedOS/Services/RemoteControl/VT03/VT03.h"
@@ -19,7 +19,10 @@ static SRNOS_VT02 vt02;
 static SRNOS_WBus wbus;
 static SRNOS_InputSource dr16_source,vt03_source,wbus_source,vt02_source;
 static SRNOS_SerialPortId vt02_port;
-static bool configured,started,SRNOS_RemoteVTBridgeEnabled;
+static bool configured,started;
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+static bool SRNOS_RemoteVTBridgeEnabled;
+#endif
 
 SRNOS_SerialStatus SRNOS_VT02Send(uint16_t command,const uint8_t *payload,
     size_t length,uint8_t sequence,uint32_t timeout_ms)
@@ -112,8 +115,12 @@ static bool register_physical(const char *name,unsigned channels,unsigned axes,u
 int SRNOS_RemoteControlConfigure(const SRNOS_RemoteControlConfig *cfg)
 {
     if(configured||!cfg||!cfg->offline_ms||cfg->offline_ms>60000)return -1;
-    if(!SRNOS_VT03LinkConfigValid(cfg) || (cfg->video_link_enabled&&!cfg->vt03_port&&
-       !cfg->vt03_router_port))return -1;
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+    if(!SRNOS_VT03RouterLinkConfigValid(cfg) || (cfg->video_link_enabled&&!cfg->vt03_port&&
+       !cfg->vt03_router_port&&!cfg->vt03_export_enabled))return -1;
+#else
+    if(cfg->video_link_enabled && !cfg->vt03_port)return -1;
+#endif
     if(cfg->dr16_port) {
         SRNOS_DR16Config c={.channel=SRNOS_SerialGetChannel(cfg->dr16_port),.frame_callback=dr16_frame};
         if(!register_physical("dr16",7,4,0x3ffff,cfg->offline_ms,&dr16_source)||!SRNOS_DR16Init(&dr16,&c))return -1;
@@ -123,10 +130,12 @@ int SRNOS_RemoteControlConfigure(const SRNOS_RemoteControlConfig *cfg)
         if(cfg->video_link_enabled){if(!SRNOS_VideoLinkPrepare(c.channel))return -1;c.a5_callback=SRNOS_VideoLinkOnFrame;}
         if(!register_physical("vt03",6,5,0x7fffff,cfg->offline_ms,&vt03_source)||!SRNOS_VT03Init(&vt03,&c))return -1;
     }
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
     if(cfg->vt03_router_port &&
        !register_physical("vt03",6,5,0x7fffff,cfg->offline_ms,&vt03_source))return -1;
-    if(!SRNOS_VT03LinkPrepare(cfg,vt03_source,SRNOS_RemoteControlPublishVT03))return -1;
-    SRNOS_RemoteVTBridgeEnabled=cfg->vt03_router_port!=SRNOS_SERIAL_NONE;
+    if(!SRNOS_VT03RouterLinkPrepare(cfg,vt03_source,SRNOS_RemoteControlPublishVT03))return -1;
+    SRNOS_RemoteVTBridgeEnabled=cfg->vt03_router_port!=SRNOS_SERIAL_NONE || cfg->vt03_export_enabled;
+#endif
     if(cfg->wbus_port) {
         SRNOS_InputDescriptor d={.name="wbus",.timeout_ms=cfg->offline_ms,.channel_count=16,.buttons=UINT64_C(3)<<32};
         memcpy(d.channels,cfg->wbus_channels,sizeof(d.channels));
@@ -151,7 +160,9 @@ int SRNOS_RemoteControlConfigure(const SRNOS_RemoteControlConfig *cfg)
 static void remote_step(void *arg)
 {
     (void)arg;uint32_t now=SRNOS_TimeMs();
-    SRNOS_VT03LinkStep();
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+    SRNOS_VT03RouterLinkStep(now);
+#endif
     if(dr16.channel) {
         uint32_t resets=dr16.diag.stream_resets;
         (void)SRNOS_DR16PollDec(&dr16,NULL,now);
@@ -192,8 +203,11 @@ int SRNOS_RemoteControlStart(void)
 {
     if(started||!configured||osKernelGetState()!=osKernelReady)return -1;started=true;
     SRNOS_VideoLinkFreeze();
-    if(!dr16.channel&&!vt03.channel&&!wbus.channel&&!vt02.channel&&!SRNOS_MessageHasUART()&&
-       !SRNOS_RemoteVTBridgeEnabled)return 0;
+    bool enabled=dr16.channel||vt03.channel||wbus.channel||vt02.channel||SRNOS_MessageHasUART();
+#if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+    enabled|=SRNOS_RemoteVTBridgeEnabled;
+#endif
+    if(!enabled)return 0;
     const osThreadAttr_t attr={.name="SRNOS_InputIO",.stack_size=SRNOS_REMOTE_WORKER_STACK_BYTES,.priority=osPriorityHigh7};
     return SRNOS_KernelThreadNew(remote_worker,NULL,&attr)?0:-1;
 }

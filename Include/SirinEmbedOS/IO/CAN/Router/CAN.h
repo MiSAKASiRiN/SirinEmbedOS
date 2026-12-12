@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "SirinEmbedOS/Config.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -115,6 +116,7 @@ typedef struct {
     size_t (*poll_tx)(void *obj, SRNOS_CANTxKind kind, SRNOS_CANTxItem *out, size_t max, uint32_t now_ms);
     void (*commit_tx)(void *obj, SRNOS_CANTxKind kind, const SRNOS_CANTxItem *item, SRNOS_CANTxResult result);
     void (*tick)(void *obj, uint32_t now_ms);
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     /* Startup enumeration: index 0..N-1, then false. Copies one descriptor;
      * it must not consume a command or depend on the current control target.
      * NULL preserves local-only adapters; remote mapping requires metadata. */
@@ -134,6 +136,7 @@ typedef struct {
      * A remote adapter with any TX descriptor must provide a valid stop;
      * false/NULL means unsupported. An RX-only adapter may omit it. */
     bool (*describe_stop)(void *obj, SRNOS_CANFrame *out);
+#endif
 } SRNOS_CANAdapterOps;
 
 /* Bounded, nonblocking callback: P0 RX worker on CAN1/2/3; the unified P1
@@ -202,13 +205,13 @@ bool SRNOS_CANRouterGetStats(SRNOS_CANChannel ch, SRNOS_CANRouterStats *out);
 #define SRNOS_CAN_RESERVED (-10)
 #define SRNOS_CAN_UNAVAILABLE (-11)
 #define SRNOS_CAN_NOT_READY (-12)
-/* Remote handles preserve Router physical numbering. Declare Link.h first;
+/* Remote handles preserve Router physical numbering. Declare RouterLink.h first;
  * only MASTER may register remote adapters. Each remote adapter must provide
  * describe metadata; raw subscriptions cannot form a manifest and are rejected
  * by startup preparation. The peer validates Classic 1M routes at COMMIT.
  * Remote one-shots return NOT_READY before READY or after a latched fault;
  * registration alone does not imply an operational transport. RESERVED means
- * the selected link controller; UNAVAILABLE means remote mapping disabled. */
+ * link/downstream ownership; UNAVAILABLE means remote mapping disabled. */
 /* All APIs in this header carry Classic CAN frames only. Raw subscriptions
  * may use any supported Classic nominal rate; adapters require Classic 1M.
  * Final startup validation rejects registration/mode conflicts regardless of

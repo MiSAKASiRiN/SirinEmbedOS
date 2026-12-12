@@ -82,7 +82,9 @@ public:
 
 private:
     friend struct Detail::DJI_GM6020CanAdapter;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     bool transport_baseline_invalid_{false};
+#endif
     const uint8_t  motor_id_;      // 1..7
     const uint32_t group_id_;      // 0x1FF or 0x2FF
     const uint32_t rx_id_;         // 0x205 + (motor_id-1) when rx_id==0

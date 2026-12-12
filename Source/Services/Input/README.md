@@ -78,6 +78,8 @@ SirinRMT 是输入模拟协议。它发布通道、按键、相对增量、车�
 
 VT02/VT12 由父项目在启动期显式调用 `SRNOS_SirinRMTRegister("sirinrmt.vt02", SRNOS_MESSAGE_VT02, port, timeout_ms, &source)`，其中 `port` 为已配置的 `remote.vt02_port`，不可为零。总计最多四个接收实例，VT02 同样占用一个实例与 Input 来源；不新增轮询线程、报文队列或串口所有者。A5 包号只用于外层诊断，接收器检查 SRMT 内层 session/sequence。串口重置会使该来源失效，保留已见 session/sequence 的去重状态；键鼠来源独立。通道与使能策略由父项目定义。
 
+VT03/VT13 经 Router 桥接时，主控保留 `vt03` 和 `sirinrmt.video` 来源及同一 Input API。桥故障由 InputIO 主动使对应来源失效，不等待 `offline_ms` 自然过期；SirinRMT 的发送方、session 和已见 sequence 保留，重复 ENABLE 或鼠标增量不会因重新握手再次生效。新包仍遵守原发送方租约和序号规则，其他来源不受影响。远程包的 `received_ms` 包含桥提供的运输年龄，属于主控软件时钟估计，不是图传设备的硬件采样时间。
+
 C 编解码器不读写硬件。Python 编码器和限时模拟器位于 `Tools/SirinLink/sirin_rmt.py`，用法见 [SirinLink 工具](../../../Tools/SirinLink/README.md)。接收回调在相应传输任务内执行；每实例只能由对应的单一传输生产者调用。
 
 ## 互斥运动目标

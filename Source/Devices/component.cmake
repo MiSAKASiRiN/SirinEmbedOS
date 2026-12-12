@@ -9,8 +9,6 @@ set(SRNOS_DEVICES_SOURCES
     Source/IO/CAN/External/exfdcan_rx_router.cpp
     Source/IO/CAN/External/exfdcan_tx_router.cpp
     Source/IO/CAN/can_controller.c
-    Source/IO/CAN/Link/link_protocol.cpp
-    Source/IO/CAN/Link/link_service.cpp
     Source/IO/CAN/FD/can_fd_core.cpp
     Source/IO/CAN/Native/FDCAN.c
     Source/IO/CAN/Router/can_router_core.cpp
@@ -36,6 +34,13 @@ set(SRNOS_DEVICES_SOURCES
     Source/Devices/NaviVision/NaviVision.cpp
     Source/Devices/Supercapacitor/Supercapacitor.cpp
 )
+if(SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE STREQUAL "OFF")
+    list(APPEND SRNOS_DEVICES_SOURCES Source/IO/CAN/RouterLink/router_link_disabled.cpp)
+else()
+    list(APPEND SRNOS_DEVICES_SOURCES
+        Source/IO/CAN/RouterLink/router_link_protocol.cpp
+        Source/IO/CAN/RouterLink/router_link_service.cpp)
+endif()
 set(SRNOS_DEVICES_PRIVATE_INCLUDES
     Source/IO/CAN/Router
     Source/IO/CAN/External

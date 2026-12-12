@@ -1,3 +1,4 @@
+#include "SirinEmbedOS/Config.h"
 #include "SirinEmbedOS/Services/VideoLink.h"
 #include "SirinEmbedOS/Kernel/Thread.h"
 #include "video_link_internal.h"
@@ -10,7 +11,9 @@
 typedef struct { SRNOS_TelemetryHandle handle; uint16_t id,period_ms,max_age_ms; uint32_t next_ms; } route_t;
 static route_t routes[SRNOS_VIDEO_LINK_CAPACITY];
 static SRNOS_SerialChannel *channel;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 static SRNOS_VideoLinkRemoteSend remote_send;
+#endif
 static uint16_t route_count,route_cursor,descriptor_cursor;
 static bool frozen,tx_seen,ack_pending;
 static uint8_t a5_sequence;
@@ -18,6 +21,12 @@ static uint32_t packet_sequence,last_tx_ms,next_directory_ms;
 static uint8_t ack[30],packet[300];
 static SRNOS_VideoLinkStats stats;
 
+static bool endpoint_configured(void) {
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
+    if(remote_send)return true;
+#endif
+    return channel!=NULL;
+}
 static bool task_context(void) {
     return xPortIsInsideInterrupt()!=pdTRUE && xTaskGetSchedulerState()==taskSCHEDULER_RUNNING;
 }
@@ -26,11 +35,12 @@ bool SRNOS_VideoLinkSerialConfigValid(const SRNOS_SerialConfig *config) {
 }
 bool SRNOS_VideoLinkPrepare(SRNOS_SerialChannel *c) {
     const SRNOS_SerialConfig *config=SRNOS_SerialGetConfig(c);
-    if(channel||remote_send||frozen||!SRNOS_VideoLinkSerialConfigValid(config))return false;
+    if(endpoint_configured()||frozen||!SRNOS_VideoLinkSerialConfigValid(config))return false;
     channel=c;return true; /* VT03 remains the sole Serial RX owner. */
 }
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 bool SRNOS_VideoLinkPrepareRemote(SRNOS_VideoLinkRemoteSend send) {
-    if(!send||channel||remote_send||frozen||xPortIsInsideInterrupt()==pdTRUE||
+    if(!send||endpoint_configured()||frozen||xPortIsInsideInterrupt()==pdTRUE||
        xTaskGetSchedulerState()!=taskSCHEDULER_NOT_STARTED)return false;
     remote_send=send;return true;
 }
@@ -42,11 +52,12 @@ void SRNOS_VideoLinkResetRemote(void) {
     descriptor_cursor=route_count;next_directory_ms=SRNOS_TimeMs()+5000u;
     taskENTER_CRITICAL();tx_seen=false;last_tx_ms=0;taskEXIT_CRITICAL();
 }
+#endif
 void SRNOS_VideoLinkFreeze(void) { frozen=true; }
 SRNOS_VideoLinkResult SRNOS_VideoLinkRegisterTelemetry(SRNOS_TelemetryHandle h,uint16_t id,uint16_t period,uint16_t age) {
     if(frozen)return SRNOS_VIDEO_LINK_FROZEN;
     if(xPortIsInsideInterrupt()==pdTRUE||xTaskGetSchedulerState()!=taskSCHEDULER_NOT_STARTED)return SRNOS_VIDEO_LINK_CONTEXT;
-    if(!channel&&!remote_send)return SRNOS_VIDEO_LINK_DISABLED;
+    if(!endpoint_configured())return SRNOS_VIDEO_LINK_DISABLED;
     if(h>=SRNOS_TelemetryCount()||!id||period<SRNOS_VIDEO_LINK_TX_INTERVAL_MS||period>60000||period%SRNOS_VIDEO_LINK_TX_INTERVAL_MS||age<20||age>60000||
        route_count==SRNOS_VIDEO_LINK_CAPACITY)return SRNOS_VIDEO_LINK_INVALID;
     for(unsigned i=0;i<route_count;i++)if(routes[i].id==id||routes[i].handle==h)return SRNOS_VIDEO_LINK_INVALID;
@@ -57,7 +68,7 @@ void SRNOS_VideoLinkOnFrame(uint16_t cmd,const uint8_t *data,uint16_t length,uin
 }
 void SRNOS_VideoLinkOnFrameAt(uint16_t cmd,const uint8_t *data,uint16_t length,uint8_t seq,void *user,uint32_t received_ms) {
     (void)user;(void)seq;
-    if((!channel&&!remote_send)||!data||cmd!=0x0311||length!=30)return;
+    if(!endpoint_configured()||!data||cmd!=0x0311||length!=30)return;
     const uint32_t now=SRNOS_TimeMs();
     taskENTER_CRITICAL();stats.rx_messages++;stats.last_rx_ms=now;taskEXIT_CRITICAL();
     /* Service-owned requests never enter a chassis/control callback. */
@@ -73,7 +84,7 @@ void SRNOS_VideoLinkOnFrameAt(uint16_t cmd,const uint8_t *data,uint16_t length,u
 }
 SRNOS_VideoLinkResult SRNOS_VideoLinkSend(const uint8_t *data) {
     if(!task_context())return SRNOS_VIDEO_LINK_CONTEXT;
-    if((!channel&&!remote_send)||!frozen)return SRNOS_VIDEO_LINK_DISABLED;
+    if(!endpoint_configured()||!frozen)return SRNOS_VIDEO_LINK_DISABLED;
     if(!data)return SRNOS_VIDEO_LINK_INVALID;
     uint32_t now=SRNOS_TimeMs();uint8_t seq;
     taskENTER_CRITICAL();
@@ -81,8 +92,12 @@ SRNOS_VideoLinkResult SRNOS_VideoLinkSend(const uint8_t *data) {
     tx_seen=true;last_tx_ms=now;seq=a5_sequence++;
     taskEXIT_CRITICAL();
     uint8_t frame[309];SRNOS_VideoLinkEncode(0x0310,data,300,seq,frame);
-    SRNOS_SerialStatus status=remote_send?remote_send(frame,sizeof(frame)):
-        SRNOS_SerialWrite(channel,frame,sizeof(frame),0);
+    SRNOS_SerialStatus status;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
+    if(remote_send)status=remote_send(frame,sizeof(frame));
+    else
+#endif
+        status=SRNOS_SerialWrite(channel,frame,sizeof(frame),0);
     taskENTER_CRITICAL();
     if(status==SRNOS_SERIAL_OK){stats.tx_frames++;stats.last_tx_ms=now;}
     else stats.tx_errors++;
@@ -100,7 +115,7 @@ static void header(uint8_t kind,uint32_t now) {
 }
 void SRNOS_VideoLinkStep(uint32_t ignored_ms) {
     (void)ignored_ms;
-    if((!channel&&!remote_send)||!frozen)return;
+    if(!endpoint_configured()||!frozen)return;
     const uint64_t now_us=SRNOS_TimeUs();const uint32_t now=SRNOS_TimeMs();
     taskENTER_CRITICAL();const bool limited=tx_seen&&now-last_tx_ms<SRNOS_VIDEO_LINK_TX_INTERVAL_MS;taskEXIT_CRITICAL();
     if(limited)return;

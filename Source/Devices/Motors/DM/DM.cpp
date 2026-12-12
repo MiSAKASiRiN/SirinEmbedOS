@@ -130,8 +130,11 @@ struct Detail::DMCanAdapter {
 int DMMotor::registerCan(SRNOS_CANChannel channel, const DMConfig& config, uint32_t period_ms) {
     using Adapter = Detail::DMCanAdapter;
     static const SRNOS_CANAdapterOps ops{Adapter::filterCount, Adapter::filter, Adapter::receive,
-        Adapter::poll, Adapter::commit, Adapter::tick, Adapter::describe,
-        Adapter::reset, Adapter::gap, Adapter::stop};
+        Adapter::poll, Adapter::commit, Adapter::tick,
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
+        Adapter::describe, Adapter::reset, Adapter::gap, Adapter::stop,
+#endif
+    };
     if (channel_) return -2;
     if (!channel || !period_ms || config.model > DMModel::DM8009P || config.mode > DMMode::ForcePosition)
         return -1;

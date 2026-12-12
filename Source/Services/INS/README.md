@@ -1,6 +1,6 @@
 # INS 服务
 
-通过 SRNOS_INSConfigureRemote 声明对端姿态输入，SRNOS_INSGetAttitudeFrom 按来源返回融合姿态。使用前检查有效位，SRNOS_INSGetRemoteStatus 提供会话、序号、时间换算与年龄。 [主控接入](../../../Docs/FDCANRouter.md)
+在 RouterLink 的 MASTER 构建中，通过 SRNOS_INSConfigureRemote 声明对端姿态输入，SRNOS_INSGetAttitudeFrom 按来源返回融合姿态。使用前检查有效位，SRNOS_INSGetRemoteStatus 提供会话、序号、时间换算与年龄。 [主控接入](../../../Docs/FDCANRouter.md)
 
 SirinEmbedOS 固定板载惯性服务：统一坐标，使用 BMI088 与 LSM6DS3 的六轴数据驱动一个 Mahony 姿态状态，并管理唯一的 IMU 加热通路。LIS2MDL 与 SPA06 只提供测量，不参与融合。默认启用，应用无需自行创建 INS 线程。
 
@@ -14,11 +14,14 @@ SirinEmbedOS 固定板载惯性服务：统一坐标，使用 BMI088 与 LSM6DS3
 | `ins_heater.cpp` | 温度反馈选择、PI、温稳与过温保护状态 |
 | `ins_service.c` | P0 / Realtime（48）、3 KiB、1 ms worker，读取采样快照、执行温控、发布结果 |
 | `ins_snapshot.c` | 多任务一致复制、有效性检查与复制耗时统计 |
+| `ins_router_link.c` | FDCAN Router 融合姿态的固定 104 B 编解码、启动请求与主控缓存；沿用 CAN RouterLink worker |
 | `ins_internal.h` | 模块内部状态及接线，业务代码不包含此头 |
 
 公共 API 位于 [INS.h](../../../Include/SirinEmbedOS/Services/INS.h)。固定器件旋转由 [Board glue](../../../Board/Support/Devices/sensor_frames.c) 实现；驱动与 SPI/I²C 所有权仍在 Devices/IO，遥测编码位于 [ins_telemetry.c](../SirinLink/ins_telemetry.c)。INS 不操作总线，不在周期循环内分配内存或等待 USB。
 
 ## 应用接入
+
+在 `SRNOS_ApplicationConfigure` 里设置 `config->ins`。默认 `wait_for_thermal_ready=true`，设为 `false` 后允许加热与姿态初始化并行，保留低动态观测、收敛和温控保护。`lsm_yaw_weight` 默认 0.5，取值 0 到 1，控制双路融合时绕世界竖直轴的角速度权重。`lsm_static_gyro_limit_rad_s` 默认 0.10，取值 0.001 到 1，仅用于 LSM 的手动静态校准。
 
 ```c
 #include "SirinEmbedOS/Kernel/System.h"
@@ -55,6 +58,34 @@ void control_cycle(void)
 
 三个 getter 限任务上下文，返回值只表示输出指针有效；姿态可用性检查 `SRNOS_INS_VALID`。多个任务可独立读取，不消费数据、不共享可变指针。失效时保留旧数值及时间、清有效位，不能只凭非零四元数判断已就绪。
 
+## FDCAN Router 姿态
+
+主控在启动配置中先声明 `SRNOS_CAN_ROUTER_LINK_MASTER`，再调用 `SRNOS_INSConfigureRemote()`。Router 使用其本地 INS；启用融合后由 RouterLink 宣告可用。启动描述和握手成功、业务 READY 后才转发。以下为集成片段，CAN 控制器 FD+BRS 配置仍按 [CAN RouterLink 合同](../../../Docs/FDCANRouter.md) 完成：
+
+```c
+/* ApplicationConfigure / bind_channels 中，在 RouterLink Configure 成功后调用。 */
+bool configure_remote_imu(void)
+{
+    const SRNOS_INSRemoteConfig config = { .period_ms = 2, .max_age_ms = 5 };
+    return SRNOS_INSConfigureRemote(&config);
+}
+
+void remote_imu_cycle(void)
+{
+    SRNOS_INSAttitude a;
+    if (!SRNOS_INSGetAttitudeFrom(SRNOS_INS_SOURCE_ROUTER, &a) ||
+        !(a.flags & SRNOS_INS_VALID))
+        return; /* 应用在这里执行失效策略，不能继续沿用上次的有效判断。 */
+    /* 与本地相同：使用 quaternion / gyro，并独立跟踪 epoch、sequence。 */
+}
+```
+
+请求周期允许 1～10 ms，最大年龄允许 `period_ms`～50 ms；配置冻结前相同请求可重复，改变请求或冻结后注册会失败。`SRNOS_INS_SOURCE_LOCAL` 与原 `SRNOS_INSGetAttitude()` 完全一致；原 Snapshot/Status 始终是本地传感器、融合与温控。远端只提供完整 `SRNOS_INSAttitude` 和 `SRNOS_INSRemoteStatus`，不拼造原始传感器快照。
+
+远端姿态保留 Router 的坐标、单位、float32 精度和源 sequence，主控不会重复施加安装旋转。`attitude_us/published_us` 是链路时钟同步后估计的主控 TimeUs 时间；未同步、时间异常或年龄超限均清 VALID。轻微未来估计只在链路报告的不确定度内、且不超过 max_age 预算时钳制到接收时间，原始 Router 64 位时间、时钟不确定度与钳制次数可从 RemoteStatus 读取。epoch 是主控代理 epoch，链路新 session 或源 epoch 改变都会递增。应用必须每次检查 VALID，不能因 sequence 未变就跳过失效处理。
+
+每个记录无损编码为 104 B，拆为两个 64 B FD 帧，完整组装后才原子更新缓存。正常周期只取最新一致姿态；不会积压旧姿态追赶，也不会因源 sequence 没变而忽略失效状态。断链立即撤销缓存有效性，重新握手及同步后恢复。RemoteStatus 的 `packet_crc` 是转换时间/epoch 前的原始记录 CRC，可与同一传输 token 的 RouterLink StreamStatus 比较。INS 桥无新增线程、heap 或逐样本队列；静态存储约 0.22 KiB，不含 RouterLink 自己的传输状态，完整固件预算以最终 map 为准。
+
 ## 坐标与单位
 
 板体系为右手 X 前、Y 左、Z 上；水平静止时比力指向 +Z，物理重力指向 −Z。器件到板的旋转固定为 BMI `(x,-y,-z)`、LSM/LIS `(y,-x,z)`，应用只能配置其后的板到机器人安装旋转。
@@ -68,7 +99,7 @@ INS 的 SI 向量为机器人坐标：加速度 m/s²（包含重力对应的比
 启动依次经过探测、温稳、低动态观测、收敛，最后进入正常或降级运行。应用线程和 CDC 不等待温稳；订阅姿态后仍可能暂时没有姿态样本，应读取状态。
 
 - 启动 3 秒内没有任何完整有效六轴样本：停止加热并 Panic。单颗六轴可上线，磁力计/气压计缺失不阻塞。
-- 双路年龄 ≤2 ms、结束时间差 ≤1 ms 时合成输入；稳定双路等权，否则选合格单路。短暂缺样最多预测到 5 ms，之后撤销有效性。
+- 双路年龄 ≤2 ms、结束时间差 ≤1 ms 时合成输入；稳定双路默认等权，否则选合格单路。短暂缺样最多预测到 5 ms，之后撤销有效性。
 - 全部六轴失效后停止加热并继续重试；恢复重新观察/收敛，增加姿态 epoch。第二路恢复经过健康确认和平滑加权，不重置运行中的姿态。
 - 默认加热 60°C，LSM 优先、BMI 回退；低于目标 10°C 时满功率，附近采用 PI 与输出限速。目标 ±0.25°C 连续 5 秒视为温稳，等待 60 秒仍未温稳则带标记继续启动。
 - 低动态观测连续 0.5 秒后建立重力方向，继续融合至少 2 秒且末尾 0.2 秒低动态才发布有效姿态；持续运动可使初始化继续等待。
@@ -149,7 +180,7 @@ SRNOS_StorageStatus save_measured_calibration(const SRNOS_IMUCalibration *measur
 
 HostCmd 每 10 ms 读取一次最新 SENSOR 轴原始快照，收集约 5 s，估计三轴陀螺零偏和平均温度。单个未知姿态不能把重力与加速度零偏分开，因此保留 EEPROM 中有效的 accel bias/scale；无有效记录时使用 bias=0、scale=1。不会把当前重力向量作为加速度零偏扣除。IMU 也无法区分足够缓慢的匀速转动与零偏，软件静止检查不能替代实际静止要求。[ST 加速度校准说明](https://www.st.com/resource/en/application_note/an4508-parameters-and-calibration-of-a-lowg-3axis-accelerometer-stmicroelectronics.pdf)
 
-拒绝条件包括：传感器非 READY、字段无效、错误/丢样/恢复计数变化、非有限值、样本年龄超过 20 ms、相邻观察时间超过 40 ms 或序号不前进；加热故障、过温和缺失反馈也会结束操作。观察窗口还要求至少 400 个不同样本、跨度至少 4.9 s。工程静止阈值为原始单轴角速度绝对值≤0.10 rad/s、峰峰值≤0.12 rad/s、标准差≤0.02 rad/s；加速度模长 8.8–10.8 m/s²、单轴峰峰值≤0.40 m/s²、标准差≤0.08 m/s²；温度变化≤1.0°C。以上为异常拒绝条件；这些阈值对轻微运动可能不敏感，不能代替物理静止要求或校准精度证明。
+拒绝条件包括：传感器非 READY、字段无效、错误/丢样/恢复计数变化、非有限值、样本年龄超过 20 ms、相邻观察时间超过 40 ms 或序号不前进；加热故障、过温和缺失反馈也会结束操作。观察窗口还要求至少 400 个不同样本、跨度至少 4.9 s。工程静止阈值为原始单轴角速度绝对值默认≤0.10 rad/s、峰峰值≤0.12 rad/s、标准差≤0.02 rad/s；加速度模长 8.8–10.8 m/s²、单轴峰峰值≤0.40 m/s²、标准差≤0.08 m/s²；温度变化≤1.0°C。以上为异常拒绝条件；这些阈值对轻微运动可能不敏感，不能代替物理静止要求或校准精度证明。
 
 所有选中 IMU 都通过采集校验后才开始保存。采集及保存过程持有校准写入租约，其他本地校准 Save/RunStatic 返回 BUSY；EEPROM 总线只在真正读写时占用，普通参数存储仍可能竞争并使本操作报错。每颗沿用独立单份记录、CRC 和读回验证，任一保存失败返回错误及 `saved_mask`，已经成功写入的另一颗不回滚。成功只表示保存完成，**新值下次启动生效**，当前 INS 和原始采样不变；gyro-only 记录有效也不表示已完成加速度多姿态标定。
 

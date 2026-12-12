@@ -74,7 +74,9 @@ public:
 
 private:
     friend struct Detail::DJI_C610CanAdapter;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     bool transport_baseline_invalid_{false};
+#endif
     const uint8_t  motor_id_;
     const uint32_t group_id_;
     const uint32_t rx_id_;

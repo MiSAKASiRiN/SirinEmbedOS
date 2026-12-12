@@ -1,8 +1,12 @@
 # 图传自定义数据与遥测
 
+本地串口可在所有编译角色下使用。RouterLink 远程发送入口仅在 MASTER 构建中可用，ROUTER 经专用桥接端点处理转发。
+
 使用远程 VT 端口时，VideoLink 经 FDCAN 发送完整 0x0310 帧。发送成功表示复制入本地队列，接收消息保留源样本年龄。 [主控接入](../../../Docs/FDCANRouter.md)
 
 公共接口为 `SirinEmbedOS/Services/VideoLink.h`。服务复用 [Telemetry](../Telemetry/README.md) 的注册表和最新值缓存，以 A5 `0x0310` 发送固定 300 字节，以 `0x0311` 接收固定 30 字节。VT03 与 A5 共用一个 Serial RX 所有者；不创建新任务，不操作电机，不把自定义数据映射为遥控输入。
+
+图传两端固件及主机客户端必须支持这里的 `0310/300 B` 格式。UART TX 完成、图传监视计数增加或其他自定义命令能回传，都不能代替完整 `0310` 应答匹配；`0309/30 B` 与旧 `0310/150 B` 不自动转换为本服务的 300 B 合同。SDK 不截断遥测或静默切换上行格式。
 
 ## 启用与注册
 
@@ -11,6 +15,8 @@
 在 `SRNOS_ApplicationConfigure` 中配置 VT03 通道为 921600/8N1、RX/TX 全双工，设置 `config->remote.vt03_port` 和 `config->remote.video_link_enabled=true`。默认关闭。在线路上连接 MCU TX → 接收机 RX、接收机 TX → MCU RX 及共地。
 
 VT03 的基础串口格式与 VideoLink 的 RX/TX 全双工要求分别由模块纯校验函数维护，系统预检和实际绑定复用这些规则；不额外创建串口所有者或发送线程。
+
+通过 FDCAN Router 使用远端 VT03/VT13 时，RemoteControl 在启动期准备远程发送端点，主控仍使用本页的 `RegisterTelemetry`、`Send`、`GetStats` 和 Message VIDEO 接口。一个 VideoLink 实例只能选择本地或远程端点，注册同样冻结；具体资源声明见 [RemoteControl](../RemoteControl/README.md)。主控将完整 309 B A5/0310 帧复制给有界桥队列，Router 收齐后提交 UART；40 Hz 限速、300 B 载荷和业务 wire 格式不变。发送统计记录本端提交结果，不能据此认定远端 UART 已发送或图传对端已收到。
 
 在 `SRNOS_ApplicationConfigure`（或静态初始化）中注册 Telemetry 字段，早于 SirinLink 准备时冻结目录。在稍后的 `config->bind_channels` 回调中绑定图传路由，此时 Serial/RemoteControl 已准备好，VideoLink 路由尚未冻结：
 
@@ -42,8 +48,10 @@ static bool bind_telemetry(void *user) {
 - 发送非阻塞，Serial 忙时保留到期状态；恢复后发送最新值并跳过错过周期，不补发历史积压。无线链路不保证送达，无自动可靠重传。
 - 离线、未发布、未来时间戳或样本超龄以 `valid=0` 发送；接收端也必须检查本地接收时效。
 - 非保留 `0311` 交给 [Message](../Message/README.md)：SRMT 是 SirinRMT 原生载荷，SM 是最多20 B的通用消息载荷，各业务订阅自己的 service/type。无路由/拒绝时累加 rx_dropped；rx_messages 统计收到的0311。保留 SRVL 请求由服务处理，不刷新物理遥控在线状态。
-- `SRNOS_VideoLinkSend` 复制调用方恰好 300 字节；返回 OK 仅表示进入 Serial 队列。`GetStats` 提供计数，所有运行期 API 仅限任务上下文。
+- `SRNOS_VideoLinkSend` 复制调用方恰好 300 字节；返回 OK 仅表示进入本地 Serial 队列或远程桥的本端队列。`GetStats` 提供计数，所有运行期 API 仅限任务上下文。
 - 使用 InputIO 的3072 B栈和优先级47。VideoLink 保留固定遥测路由和包缓冲，接收存储由 Message 的启动期队列统一管理。A5发送临时栈帧309 B；注册满额、长期空口拥塞和不同接线应分别验证。
+
+远程会话失效时，InputIO 清除未完成的 SRVL ACK、目录进度和发送工作区；应用的 Telemetry 描述和值仍保留。后续发送重新读取当前值及其原始采样时间，不重放旧 ACK。收到的远程 0311 使用桥归一化到主控时钟域的接收时间进入 Message/SirinRMT，使运输年龄继续参与业务 TTL；诊断 `last_rx_ms` 则记录本机处理完整帧的时刻。CAN worker 不直接执行 Message handler。
 
 ## SRVL v1 载荷
 

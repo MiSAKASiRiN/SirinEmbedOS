@@ -46,7 +46,7 @@ typedef struct {
 /* Startup registration only (ApplicationConfigure or bind_channels); callbacks
  * and user storage have firmware lifetime. The final configuration rejects any
  * Classic registration on an FD channel or FD registration on a Classic channel.
- * Physical channels 1..4 only. Link.h ownership rejects public subscriptions
+ * Physical channels 1..4 only. RouterLink.h ownership rejects public subscriptions
  * and posts with RESERVED; remote logical handles are not FD controllers.
  * filter uses only SRNOS_CAN_FRAME_FLAG_EXT; exact identifier matching.
  * RX callback runs outside the routing lock: native RX worker (P0), or the

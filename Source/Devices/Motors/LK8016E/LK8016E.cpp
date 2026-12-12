@@ -8,6 +8,7 @@
 
 namespace SRNOS::Devices {
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 struct Detail::LK8016ECanAdapter {
   static void reset(void* obj) {
     if (!obj) return;
@@ -49,6 +50,7 @@ struct Detail::LK8016ECanAdapter {
     return true;
   }
 };
+#endif
 
 namespace {
   static inline int16_t rd_le_i16(const uint8_t* p) {
@@ -599,6 +601,7 @@ void lk8016e_tick(void* obj, uint32_t now_ms) {
   static_cast<LK8016E*>(obj)->tick(now_ms);
 }
 
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
 bool lk8016e_describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
   if (!obj || !out || index > 2u) return false;
   const auto* motor = static_cast<const LK8016E*>(obj);
@@ -613,6 +616,7 @@ bool lk8016e_describe(void* obj, size_t index, SRNOS_CANRouteDescriptor* out) {
   return true;
 }
 
+#endif
 const SRNOS_CANAdapterOps s_lk8016e_can_ops = {
     lk8016e_rx_filter_count,
     lk8016e_rx_filter_at,
@@ -620,10 +624,12 @@ const SRNOS_CANAdapterOps s_lk8016e_can_ops = {
     lk8016e_poll_tx,
     lk8016e_commit_tx,
     lk8016e_tick,
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
     lk8016e_describe,
     Detail::LK8016ECanAdapter::reset,
     Detail::LK8016ECanAdapter::gap,
     Detail::LK8016ECanAdapter::stop,
+#endif
 };
 } // namespace
 

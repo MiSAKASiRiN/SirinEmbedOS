@@ -13,7 +13,9 @@ set(SRNOS_SERIAL_SOURCES
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/VT03/VT03.c"
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/VT02/VT02.c"
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/WBus/WBus.c"
-  "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/vt03_link.c"
   "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/remote_worker.c"
 )
+if(NOT SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE STREQUAL "OFF")
+  list(APPEND SRNOS_SERIAL_SOURCES "${SIRINEMBEDOS_ROOT}/Source/Services/RemoteControl/vt03_router_link.c")
+endif()
 set(SRNOS_SERIAL_PRIVATE_INCLUDES "${SIRINEMBEDOS_ROOT}/Source/IO/Serial")
