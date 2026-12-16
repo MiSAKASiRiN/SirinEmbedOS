@@ -12,5 +12,6 @@ uint64_t SRNOS_MonitorNextDeadline(uint64_t deadline,uint64_t now,uint32_t *skip
 bool SRNOS_SystemMonitorPrepare(bool enabled);
 bool SRNOS_SystemMonitorStart(void);
 void SRNOS_MonitorPublish(const SRNOS_SystemMonitorSnapshot *);
+void SRNOS_MonitorPublishADC(const SRNOS_MonitorADC *);
 void SRNOS_MonitorPublishTask(const SRNOS_MonitorTask *);
 uint32_t SRNOS_MonitorMaxCopyCycles(void);

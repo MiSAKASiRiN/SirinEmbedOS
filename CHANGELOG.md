@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2026-12-16
+
+- [系统监测](Source/Services/SystemMonitor/README.md) 增加可选 10 ms 与 1 ms ADC 周期，以及按序号读取最近两次转换的接口。默认周期、线程统计和 SirinLink 报告保持 1 Hz。
+- 默认 Minimal Debug、应用 Debug 和 Release、公共头 C11/C++17、缓存回绕与故障测试通过。实板失能时 1 ms 模式约 20 秒测得转换频率 999.95 Hz，监测线程约占 2.1% CPU。未验证带载时序、模拟精度或实板故障恢复。
+
 ## Unreleased — 2026-12-13
 
 - 合并主控与路由板的 RouterLink 实现，保留 v5 协议、USB ECM、双 CDC 和可配置 UDP 突发预算。构建选择 `OFF`、`MASTER`、`ROUTER`。父工程须使用新的公开头及符号并按角色完整重编。

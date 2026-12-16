@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2026-12-16
+
+- 新增 `SRNOS_MONITOR_ADC_PERIOD_MS` 和任务接口 `SRNOS_SystemMonitorGetADC`。1 ms 模式将同一线程调至优先级 16，快照增加前一笔缓存。快速模式将线程槽扫描拆到多次采样循环，ADC 单独发布。默认 1 Hz，错误重试保留一秒间隔，未更改 BDMA、板级配置或 SirinLink 布局。
+- 默认 Minimal Debug、应用 Debug 和 Release、公共头 C11/C++17、缓存回绕与故障测试通过。实板失能时 1 ms 模式约 20 秒测得转换频率 999.95 Hz，监测线程约占 2.1% CPU。未验证带载时序、模拟精度或实板故障恢复。
+
 ## Unreleased — 2026-11-11 配置与资源合同
 
 - worker 创建与模块私有启动预算共用 4096 B 栈常量，保持启用时 5 KiB 预留；采样周期、任务优先级、快照和 ADC/DMA 所有权保持。

@@ -59,6 +59,10 @@ typedef struct {
  * neither is an application loop duration/period jitter measurement.
  * Managed loop measurements are in cycle; inspect its independent flags. */
 bool SRNOS_SystemMonitorGetSnapshot(SRNOS_SystemMonitorSnapshot *out);
+/* Task only. With fast ADC, recover the previous conversion if it is the
+ * requested sequence. Otherwise return the latest, including repeats/errors.
+ * Pass last consumed sequence + 1. Check state, valid_fields and completed_us. */
+bool SRNOS_SystemMonitorGetADC(uint32_t requested_sequence, SRNOS_MonitorADC *out);
 bool SRNOS_SystemMonitorGetTask(uint8_t slot, SRNOS_MonitorTask *out);
 #ifdef __cplusplus
 }

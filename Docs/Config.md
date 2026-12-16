@@ -2,6 +2,8 @@
 
 父项目在一处实现 `SRNOS_ApplicationConfigure(SRNOS_SystemConfig *config)`。进入回调时，SDK 已经填入本板默认配置。应用只覆盖自己使用的字段：电机接哪一路 CAN、各 UART 接什么设备、启用哪些协议、注册哪些业务任务。固定板卡的 HAL、DMA、IRQ 和 RTOS 初始化由 SDK 完成。父项目构建模板见 [QuickStart](../QuickStart.md#创建父项目)。
 
+父项目可在 SDK 配置头设置 `SRNOS_MONITOR_ADC_PERIOD_MS` 为 1000（默认）、10 或 1。选用 1 ms 会提高监测线程优先级。采样、读取及运行统计的时序见[系统监测](../Source/Services/SystemMonitor/README.md)。
+
 使用双板通信前，在父工程 CMake 的 `add_subdirectory` 之前设置 `SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE` 为 `MASTER` 或 `ROUTER`。默认 `OFF`。详见 [RouterLink 编译角色](FDCANRouter.md#编译角色)。[INS 参数](INS.md#配置和读取) 通过启动回调内的 `config->ins` 设置。
 
 双板 CAN 资源映射见 [CAN 逻辑通道与链路独占](../Source/IO/CAN/README.md#逻辑通道与板间链路声明)。先声明链路和本地 FD+BRS 配置，再订阅需要复位确认的控制任务并注册远程电机；SDK 在冻结前生成业务、STOP、INS 流与 VT03 包声明合计最多 64 条映射。调度后自动握手，应用启动不等待远程连接；主控消费者先确认当前复位代次，链路才发送 ACTIVATE；消费者不能等待 READY 后才清理。必须查询 `SRNOS_CANRouterLinkGetStatus()` 返回副本中的 `business_ready` 后才提交目标或使能，单看传输 READY 不够。可恢复故障清目标并自动重连同一冻结映射，运行中不改配置；不兼容配置保持关闭。setter 仍可缓存提前写入的值，但 SDK 在业务开放前再次清除，不会自动恢复这些目标。
