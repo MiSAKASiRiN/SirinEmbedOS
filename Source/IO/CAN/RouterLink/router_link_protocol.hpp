@@ -72,6 +72,7 @@ public:
     bool Restart(uint64_t attempt_id, uint32_t now_ms);
     /* true: consumed control. false: runtime data/stream/time or malformed envelope. */
     bool OnFrame(const Frame &frame, uint32_t now_ms);
+    bool OnDecodedFrame(const Frame &frame, const Header &header, uint32_t now_ms);
     /* Advance deadlines without consuming an outgoing packet. Runtime must
      * call even while the physical TX queue is full; single-owner context. */
     void Tick(uint32_t now_ms);

@@ -20,7 +20,12 @@ set(SRNOS_SUPPORT_COMPONENT_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/System/fault_usart1.c"
     "${CMAKE_CURRENT_LIST_DIR}/System/libc_locks.c"
     "${CMAKE_CURRENT_LIST_DIR}/System/libc_memory.c"
+    "${CMAKE_CURRENT_LIST_DIR}/System/libc_bytes.c"
     "${CMAKE_CURRENT_LIST_DIR}/System/memory_early.c"
     "${CMAKE_CURRENT_LIST_DIR}/USB/usb_board.c"
     "${CMAKE_CURRENT_LIST_DIR}/USB/usb_device_board.c"
 )
+# Prevent loop idiom replacement from calling the libc entry being defined.
+set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/System/libc_bytes.c"
+    APPEND PROPERTY COMPILE_OPTIONS -fno-builtin -O2 -fno-unroll-loops
+    -Xclang=-target-feature -Xclang=+strict-align)

@@ -1,6 +1,7 @@
 #include "SirinEmbedOS/Devices/Motors/DM/DM.hpp"
 #include "SirinEmbedOS/Core/Endian.hpp"
 #include "../state_guard.hpp"
+#include "IO/CAN/Router/can_router_core_internal.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -9,6 +10,7 @@ namespace SRNOS::Devices {
 namespace {
 constexpr uint8_t enable_code = 0xFC;
 constexpr uint8_t disable_code = 0xFD;
+constexpr uint8_t read_code = 0x33;
 
 bool positive(float value) {
     return std::isfinite(value) && value > 0;
@@ -41,6 +43,8 @@ struct Detail::DMCanAdapter {
         StateGuard guard;
         motor.command_ = {};
         motor.pending_ = 0;
+        motor.pending_read_ = {};
+        motor.position_reply_ = {};
         motor.wraps_ = 0;
         motor.feedback_ = {};
     }
@@ -49,6 +53,8 @@ struct Detail::DMCanAdapter {
         auto& motor = *static_cast<DMMotor*>(obj);
         StateGuard guard;
         motor.feedback_.online = false;
+        motor.pending_read_ = {};
+        motor.position_reply_ = {};
         motor.wraps_ = 0;
     }
     static bool stop(void* obj, SRNOS_CANFrame* out) {
@@ -122,8 +128,11 @@ struct Detail::DMCanAdapter {
     static void tick(void* obj, uint32_t now_ms) {
         auto& motor = *static_cast<DMMotor*>(obj);
         StateGuard guard;
-        if (feedbackExpired(now_ms, motor.feedback_.last_rx_ms, motor.config_.offline_ms))
+        if (motor.feedback_.online && feedbackExpired(now_ms, motor.feedback_.last_rx_ms, motor.config_.offline_ms)) {
             motor.feedback_.online = false;
+            motor.pending_read_ = {};
+            motor.position_reply_ = {};
+        }
     }
 };
 
@@ -148,7 +157,7 @@ int DMMotor::registerCan(SRNOS_CANChannel channel, const DMConfig& config, uint3
     // Registration is serialized during startup. The router queries filters inside attach.
     config_ = config;
     command_sid_ = static_cast<uint16_t>(sid);
-    const int result = SRNOS_CANRouterAttachAdapter(channel, this, &ops, period_ms);
+    const int result = SRNOS_CANRouterCoreAttachAdapter(channel, this, &ops, period_ms, SRNOS_CAN_POLL_COMPLETE_ITEMS);
     if (result == 0) channel_ = channel;
     return result;
 }
@@ -160,6 +169,8 @@ int DMMotor::unregisterCan() {
         channel_ = 0;
         command_ = {};
         pending_ = 0;
+        pending_read_ = {};
+        position_reply_ = {};
         wraps_ = 0;
         feedback_ = {};
     }
@@ -240,10 +251,65 @@ bool DMMotor::requestDisable() {
     return true;
 }
 
+void DMMotor::suspendOutput(bool disable) {
+    Detail::StateGuard guard;
+    command_ = {};
+    pending_ = channel_ && disable ? disable_code : 0;
+}
+
+bool DMMotor::requestPositionRead(DMPositionRegister reg) {
+    SRNOS_CANChannelInfo info{};
+    if (!channel_ || (reg != DMPositionRegister::Motor && reg != DMPositionRegister::Output) ||
+        !SRNOS_CANChannelGetInfo(channel_, &info) || info.location != SRNOS_CAN_CHANNEL_LOCAL) return false;
+    SRNOS_CANFrame frame{};
+    frame.id = 0x7ff;
+    frame.dlc = 8;
+    (void)Endian::storeLE16(frame.data, 0, config_.can_id);
+    frame.data[2] = read_code;
+    frame.data[3] = static_cast<uint8_t>(reg);
+    {
+        Detail::StateGuard guard;
+        pending_read_ = reg;
+        position_reply_ = {};
+    }
+    if (SRNOS_CANRouterPostOneshot(channel_, &frame, 0, 10) == 0) return true;
+    Detail::StateGuard guard;
+    pending_read_ = {};
+    position_reply_ = {};
+    return false;
+}
+
+DMPositionReply DMMotor::positionReply() const {
+    Detail::StateGuard guard;
+    return position_reply_;
+}
+
 void DMMotor::receive(const SRNOS_CANFrame& frame, uint32_t now_ms) {
     if (frame.flags || frame.dlc != 8 || frame.id != config_.feedback_sid ||
         (frame.data[0] & 0x0f) != (config_.can_id & 0x0f)) return;
     const auto& data = frame.data;
+    // Parameter replies share the status SID. A normal position LSB can also
+    // be 0x33, so check the ID range and documented register groups as well.
+    const bool known_rid = data[3] <= 0x24 || (data[3] >= 0x32 && data[3] <= 0x37) ||
+                           data[3] == 0x50 || data[3] == 0x51;
+    if (data[1] <= 0x07 && known_rid && (data[2] == read_code || data[2] == 0x55 || data[2] == 0xaa)) {
+        uint16_t id{};
+        (void)Endian::loadLE16(data, 0, id);
+        if (data[2] != read_code || id != config_.can_id) return;
+        const auto reg = static_cast<DMPositionRegister>(data[3]);
+        if (reg != DMPositionRegister::Motor && reg != DMPositionRegister::Output) return;
+        uint32_t bits{};
+        (void)Endian::loadLE32(data, 4, bits);
+        float radians;
+        std::memcpy(&radians, &bits, sizeof(radians));
+        if (!std::isfinite(radians)) return;
+        Detail::StateGuard guard;
+        if (pending_read_ == reg) {
+            position_reply_ = {radians, now_ms, reg};
+            pending_read_ = {};
+        }
+        return;
+    }
     DMFeedback next{};
     (void)Endian::loadBE16(data, 1, next.position_raw);
     next.velocity_raw = (data[3] << 4) | (data[4] >> 4);

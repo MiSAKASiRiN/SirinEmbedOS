@@ -56,6 +56,8 @@ foreach(_srnos_communication_source IN ITEMS
     Source/IO/CAN/Router/can_router_core.cpp
     Source/IO/CAN/Router/native_can_rx.cpp
     Source/IO/CAN/Router/native_can_tx.cpp
+    Source/IO/CAN/RouterLink/router_link_protocol.cpp
+    Source/IO/CAN/RouterLink/router_link_service.cpp
     Source/IO/CAN/External/exfdcan_device.cpp
     Source/IO/CAN/External/exfdcan_rx_router.cpp
     Source/IO/CAN/External/exfdcan_tx_router.cpp

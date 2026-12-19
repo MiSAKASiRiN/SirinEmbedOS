@@ -31,9 +31,9 @@ extern "C" {
 
 /* ===== Frame container for RX side ===== */
 typedef struct {
-    FDCAN_RxHeaderTypeDef hdr;
-    uint8_t               data[64];    /* CAN-FD max */
-    uint32_t              ts_us;       /* local timestamp (approx) */
+    uint32_t id, dlc;
+    uint32_t attributes; /* HAL XTD/RTR/ESI/FDF/BRS masks. */
+    uint8_t data[64];
 } SRNOS_FDCANRxFrame;
 
 /* ===== Error/diag snapshot ===== */
@@ -108,10 +108,10 @@ bool SRNOS_FDCANTryTx(uint8_t               bus,
                       const FDCAN_TxHeaderTypeDef *tx_hdr,
                       const uint8_t         *payload);
 
-/* Pop up to max_count frames from RX ring. Returns popped count. */
-size_t SRNOS_FDCANRxPop(uint8_t bus,
-                        SRNOS_FDCANRxFrame *out,
-                        size_t max_count);
+/* Sole RX worker. The borrowed slot lives only until the callback returns.
+ * The callback must neither retain the pointer nor re-enter the drain. */
+typedef void (*SRNOS_FDCANRxHandler)(uint8_t bus, const SRNOS_FDCANRxFrame *frame);
+size_t SRNOS_FDCANRxDrain(uint8_t bus, size_t limit, SRNOS_FDCANRxHandler handle);
 
 /* Append a Standard ID filter (mask mode by default). fifo=0->FIFO0, 1->FIFO1 */
 HAL_StatusTypeDef SRNOS_FDCANAddStdFilter(uint8_t bus,

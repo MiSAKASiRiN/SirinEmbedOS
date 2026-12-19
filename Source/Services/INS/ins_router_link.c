@@ -5,7 +5,6 @@
 #include "SirinEmbedOS/Kernel/System.h"
 #include "SirinEmbedOS/Diagnostics/Time/Time.h"
 #include "SirinEmbedOS/Core/C/Endian.h"
-#include "SirinEmbedOS/Core/C/CRC32.h"
 #include "stm32h7xx.h"
 #include <math.h>
 #include <string.h>
@@ -148,7 +147,7 @@ static void SRNOS_INSRouterLinkReceive(const uint8_t payload[104],const SRNOS_CA
     if(!SRNOS_INSRouterLinkDecode(payload,&decoded,&phase)) {
         uint32_t key=SRNOS_INSRouterLinkEnter();++SRNOS_INSRemoteState.rejected_samples;SRNOS_INSRouterLinkLeave(key);return;
     }
-    const uint32_t crc=SRNOS_CRC32(payload,104);const uint32_t source_epoch=decoded.epoch;
+    const uint32_t source_epoch=decoded.epoch;
     const uint64_t source_attitude=decoded.attitude_us,source_published=decoded.published_us;
     uint64_t local_attitude=0,local_published=0;bool clamped=false;
     bool mapped=SRNOS_INSRouterLinkMapTime(source_attitude,context,&local_attitude,&clamped) &&
@@ -172,7 +171,7 @@ static void SRNOS_INSRouterLinkReceive(const uint8_t payload[104],const SRNOS_CA
     st->valid=(decoded.flags&SRNOS_INS_VALID)!=0;st->phase=phase;
     st->source_epoch=source_epoch;st->sequence=decoded.sequence;st->generation=context->generation;
     st->session=context->session;st->source_attitude_us=source_attitude;st->source_published_us=source_published;
-    st->received_us=context->received_us;st->uncertainty_us=context->uncertainty_us;st->packet_crc=crc;
+    st->received_us=context->received_us;st->uncertainty_us=context->uncertainty_us;st->packet_crc=context->payload_crc;
     ++st->received_samples;if(clamped)++st->time_clamps;
     SRNOS_INSRemoteAttitude=decoded;SRNOS_INSRouterLinkLeave(key);
 }

@@ -8,6 +8,13 @@ namespace SRNOS::Devices {
 
 enum class DMModel : uint8_t { DM4310, DM4340V11, DM6006, DM8009P };
 enum class DMMode : uint8_t { MIT, PosVel, Velocity, ForcePosition };
+enum class DMPositionRegister : uint8_t { None = 0, Motor = 0x50, Output = 0x51 };
+
+struct DMPositionReply {
+    float position_rad{};
+    uint32_t rx_ms{};
+    DMPositionRegister reg{}; // None until a matching reply arrives.
+};
 
 struct DMLimits {
     float pmax_rad, vmax_rad_s, tmax_nm; // Must match the drive's three MIT registers.
@@ -51,7 +58,15 @@ public:
     bool setForcePosition(float position_rad, float max_velocity_rad_s, float current_fraction);
     bool requestEnable();
     bool requestDisable();
+    // Cancel periodic and pending control. Optionally queue a single disable.
+    // Frames already accepted by the transport cannot be recalled.
+    void suspendOutput(bool disable);
     DMFeedback feedback() const;
+
+    // Local Classic CAN, task context, one requester per motor. A new read
+    // replaces the previous request/reply. True means queued, not acknowledged.
+    bool requestPositionRead(DMPositionRegister reg);
+    DMPositionReply positionReply() const;
 
 private:
     friend struct Detail::DMCanAdapter;
@@ -62,8 +77,10 @@ private:
     uint16_t command_sid_{};
     SRNOS_CANFrame command_{};
     uint8_t pending_{};
+    DMPositionRegister pending_read_{};
     int64_t wraps_{};
     DMFeedback feedback_{};
+    DMPositionReply position_reply_{};
 };
 
 } // namespace SRNOS::Devices

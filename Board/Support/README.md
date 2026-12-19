@@ -4,6 +4,8 @@
 
 `System/boot_identity.c` 在内核启动、应用配置前独占 RNG，使用已开启的 HSI48 和 H723 RNG v3.2 conditioning/health-test 配置生成两个 32 位字，随后关闭 RNG。所有轮询同时有 tick 和迭代上限，最多三次尝试；不新增中断、DMA、线程或 heap。初始化依据 [ST HAL RNG v1.11.3](https://github.com/STMicroelectronics/stm32h7xx-hal-driver/blob/v1.11.3/Src/stm32h7xx_hal_rng.c)，没有修改生成文件或导入新的 HAL 驱动。公开读取接口见 Kernel 的 `SRNOS_SystemBootId()`。
 
+`System/libc_bytes.c` 提供 `memcpy`、`memset` 和 `bzero`。根据地址对齐选择字、半字或字节访问，首尾均限制在请求范围内。实现不依赖堆、锁或调度器。重叠复制仍使用 `memmove`。
+
 ## 职责索引
 
 | 目录 | 文件与用途 |

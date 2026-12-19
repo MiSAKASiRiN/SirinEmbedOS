@@ -13,6 +13,7 @@ typedef struct {
     uint32_t generation;
     int32_t remote_clock_offset_us;
     uint32_t uncertainty_us;
+    uint32_t payload_crc;
     bool clock_synchronized;
 } SRNOS_CANRouterLinkStreamContext;
 typedef struct {

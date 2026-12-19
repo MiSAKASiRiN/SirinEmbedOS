@@ -115,7 +115,7 @@ struct Downstream {
 };
 static Downstream downstream[4];
 static uint32_t downstream_completed[4];
-static unsigned device_notice_cursor;
+static uint8_t device_notice_cursor, device_limit;
 
 static uint16_t get16(const uint8_t *p) { uint16_t v{};(void)SRNOS_Endian_LoadLE16(SRNOS_Memory_Bytes(p,2),0,&v);return v; }
 static void put16(uint8_t *p,uint16_t v) { (void)SRNOS_Endian_StoreLE16(SRNOS_Memory_MutableBytes(p,2),0,v); }
@@ -133,7 +133,7 @@ static bool device_open(uint8_t entity);
 static void isolate_device(uint8_t entity, SRNOS_CANRouterLinkDeviceReason reason, uint32_t now);
 static void isolate_bus(uint8_t bus, uint32_t now);
 static void maintain_downstream(uint32_t now);
-static bool device_message(const Received &rx, uint32_t now);
+static bool device_message(const Received &rx,const Header &h,uint32_t now);
 static bool transmit_device(uint32_t now);
 static bool compose_group(uint8_t channel, uint32_t id, uint8_t flags, SRNOS_CANFrame &frame);
 static bool tail_zero(const Frame &f,size_t end);
@@ -348,8 +348,9 @@ static bool remote_push(SRNOS_CANChannel ch,const SRNOS_CANFrame *frame,SRNOS_CA
         const auto &s=batch[i];if(event)(void)events.push(s);else (void)samples.push(s);
         source_seq[s.record]=s.sequence;trace(SRNOS_CAN_ROUTER_LINK_TRACE_MASTER_COMMAND,s);
     }
-    if(count)wake();
-    /* An isolated device must not hold up another adapter's poll/commit. */
+    /* Do not wake the current link worker. Its transmit pass follows this
+     * drain, and TX completion wakes it for backlog. An isolated device
+     * must not hold up another adapter's poll/commit. */
     return true;
 }
 static void remote_signal(SRNOS_CANChannel) { wake(); }
@@ -393,20 +394,22 @@ static void clean_fault(uint32_t now) {
 }
 static void publish() {
     Guard g;
-    if(BuildRole==SRNOS_CAN_ROUTER_LINK_ROUTER && engine.Records())
+    /* MASTER owns a frozen manifest from startup. ROUTER exposes it only
+     * after COMMIT and rejects changes even across reconnects. */
+    if(!status.record_count && engine.RecordCount()) {
         for(size_t i=0;i<engine.RecordCount();++i) {
             const auto &r=engine.Records()[i];
-            if(can_record(r))downstream_mask|=uint8_t(1u<<(r.channel-1));
+            if(can_record(r)) {
+                if(r.entity>device_limit && r.entity<=MaxRecords)device_limit=r.entity;
+                if(BuildRole==SRNOS_CAN_ROUTER_LINK_ROUTER)downstream_mask|=uint8_t(1u<<(r.channel-1));
+            } else if(r.kind==RecordKind::Stream)stream_status.period_ms=r.stream.period_ms;
+            else if(r.kind==RecordKind::Packet) {
+                packet_record=uint8_t(i+1);packet_status.kind=r.packet.kind;packet_status.port=r.packet.port;
+            }
         }
+        status.record_count=uint32_t(engine.RecordCount());
+    }
     if(engine.Ready())initialize_devices();
-    for(size_t i=0;i<engine.RecordCount();++i)
-        if(engine.Records()[i].kind==RecordKind::Stream)stream_status.period_ms=engine.Records()[i].stream.period_ms;
-    packet_record=0;
-    for(size_t i=0;i<engine.RecordCount();++i)
-        if(engine.Records()[i].kind==RecordKind::Packet) {
-            packet_record=uint8_t(i+1);packet_status.kind=engine.Records()[i].packet.kind;
-            packet_status.port=engine.Records()[i].packet.port;
-        }
     status.consumer_pending=0;
     for(unsigned i=0;i<consumer_count;++i)if(consumers[i].acknowledged!=status.generation)++status.consumer_pending;
     if(engine.Ready() && !fault_cleaned) {
@@ -420,7 +423,7 @@ static void publish() {
     } else ready=false;
     status.business_ready=ready;status.state=static_cast<SRNOS_CANRouterLinkState>(engine.GetState());
     status.failure=static_cast<SRNOS_CANRouterLinkFailure>(engine.GetFailure());status.session=engine.Session();
-    status.map_hash=engine.MapHash();status.record_count=uint32_t(engine.RecordCount());
+    status.map_hash=engine.MapHash();
     status.tx_inflight=inflight;status.sample_depth=samples.count;status.rx_depth=received.count;
     stream_status.session=engine.Session();stream_status.generation=status.generation;
     stream_status.active=ready && stream_status.period_ms!=0;
@@ -473,8 +476,7 @@ static void queue_receipt(const Sample &s,uint8_t stage) {
     if((s.sequence&15u)!=1u)return;
     if(!receipts.push({s,stage})){receipts.pop();(void)receipts.push({s,stage});}
 }
-static bool measurement(const Received &rx,uint32_t now) {
-    Header h{};if(!DecodeHeader(rx.frame,h))return false;
+static bool measurement(const Received &rx,const Header &h,uint32_t now) {
     if(h.type!=Type::TimeRequest && h.type!=Type::TimeResponse && h.type!=Type::AppliedReceipt)return false;
     if(!engine.Ready() || h.session!=engine.Session()){++status.session_rejects;return true;}
     const auto &f=rx.frame;
@@ -548,8 +550,7 @@ static void expire_stream(uint32_t now) {
         stream_tx_pending=false;stream_tx_part=0;++stream_status.dropped;
     }
 }
-static bool stream_receive(const Received &rx,uint32_t now) {
-    Header h{};if(!DecodeHeader(rx.frame,h))return false;
+static bool stream_receive(const Received &rx,const Header &h,uint32_t now) {
     if(h.type!=Type::StreamFirst && h.type!=Type::StreamSecond)return false;
     if(!ready || h.session!=engine.Session()){++status.session_rejects;return true;}
     if(BuildRole!=SRNOS_CAN_ROUTER_LINK_MASTER || !stream_status.active || !stream_binding.receive || rx.frame.length!=64) {
@@ -583,8 +584,9 @@ static bool stream_receive(const Received &rx,uint32_t now) {
     context.clock_synchronized=status.time_synchronized && age_ms(now,time_valid_at)<=300;
     context.remote_clock_offset_us=status.remote_clock_offset_us;
     context.uncertainty_us=status.time_uncertainty_us+age_ms(now,time_valid_at);
+    context.payload_crc=stream_crc(stream_rx_payload);
     stream_binding.receive(stream_rx_payload,&context);
-    Guard g;++stream_status.rx_samples;stream_status.rx_token=h.sequence;stream_status.rx_crc=stream_crc(stream_rx_payload);
+    Guard g;++stream_status.rx_samples;stream_status.rx_token=h.sequence;stream_status.rx_crc=context.payload_crc;
     return true;
 }
 static bool transmit_stream(uint32_t now) {
@@ -613,8 +615,8 @@ static uint8_t packet_frame_length(size_t bytes) {
     for(uint8_t length:lengths)if(length>=bytes)return length;
     return 0;
 }
-static bool packet_receive(const Received &rx,uint32_t now) {
-    Header h{};if(!DecodeHeader(rx.frame,h) || h.type!=Type::Packet)return false;
+static bool packet_receive(const Received &rx,const Header &h,uint32_t now) {
+    if(h.type!=Type::Packet)return false;
     Guard g;
     if(!packet_ready() || h.session!=engine.Session()){++status.session_rejects;return true;}
     ++packet_status.rx_frames;expire_packet(now);
@@ -694,8 +696,7 @@ static bool transmit_packet(uint32_t now) {
     return true;
 }
 struct Parsed { Sample sample; uint8_t age; bool valid, deliver, accepted; };
-static void business(const Received &rx,uint32_t now) {
-    Header h{};if(!DecodeHeader(rx.frame,h)) {++status.invalid_packets;return;}
+static void business(const Received &rx,const Header &h,uint32_t now) {
     if(!ready || h.session!=engine.Session()){++status.session_rejects;return;}
     const Frame &f=rx.frame;
     if(h.type==Type::EventAck || h.type==Type::EventReject) {
@@ -912,12 +913,25 @@ extern "C" bool SRNOS_CANRouterLinkPrepare(void) {
 }
 extern "C" bool SRNOS_CANRouterLinkReceive(uint8_t controller,const Frame *frame,uint32_t now) {
     if(!prepared || config.role==SRNOS_CAN_ROUTER_LINK_DISABLED || controller!=config.local_controller)return false;
-    Guard g;
-    if(!frame || frame->id!=(BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER?RouterId:MasterId)) {++status.invalid_packets;return true;}
-    const unsigned dlc=dlc_index(frame->length);if(dlc<16)++traffic.rx_dlc_frames[dlc];
-    if(received.count==RxCapacity){received.pop();++status.rx_overflow;}
-    (void)received.push({*frame,now,micros()});++status.rx_packets;
-    wake();return true;
+    const unsigned dlc=frame?dlc_index(frame->length):16u;
+    bool notify;
+    {
+        Guard g;
+        if(!frame || frame->id!=(BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER?RouterId:MasterId)) {
+            ++status.invalid_packets;return true;
+        }
+        if(dlc<16)++traffic.rx_dlc_frames[dlc];
+        notify=received.count==0;
+        if(received.count==RxCapacity){received.pop();++status.rx_overflow;}
+        auto &slot=received.values[(received.head+received.count)%RxCapacity];
+        slot.frame=*frame;
+        slot.time=now;
+        slot.time_us=micros();
+        ++received.count;
+        ++status.rx_packets;
+    }
+    if(notify)wake();
+    return true;
 }
 extern "C" void SRNOS_CANRouterLinkNoteTxComplete(uint8_t controller) {
     if(!prepared || config.role==SRNOS_CAN_ROUTER_LINK_DISABLED)return;
@@ -983,7 +997,11 @@ extern "C" void SRNOS_CANRouterLinkObserveClassic(SRNOS_CANChannel ch,const SRNO
     }
 }
 extern "C" uint32_t SRNOS_CANRouterLinkNextWait(uint8_t controller,uint32_t) {
-    return prepared && config.role!=SRNOS_CAN_ROUTER_LINK_DISABLED && controller==config.local_controller?1u:UINT32_MAX;
+    if(!prepared || config.role==SRNOS_CAN_ROUTER_LINK_DISABLED || controller!=config.local_controller)return UINT32_MAX;
+    /* RX can refill a nonempty queue during a bounded service pass. An
+     * enqueue after this check observes empty and posts a retained event. */
+    Guard g;
+    return received.count?0u:1u;
 }
 extern "C" void SRNOS_CANRouterLinkService(uint8_t controller,uint32_t now) {
     if(!prepared || config.role==SRNOS_CAN_ROUTER_LINK_DISABLED || controller!=config.local_controller)return;
@@ -1011,14 +1029,17 @@ extern "C" void SRNOS_CANRouterLinkService(uint8_t controller,uint32_t now) {
         else { Guard g;inflight=0; }
     }
     for(unsigned n=0;n<RxCapacity;++n) {
-        Received rx{};
+        Received rx;
         { Guard g;if(!received.count)break;rx=received.front();received.pop(); }
         now=refresh(now);
-        if(!engine.OnFrame(rx.frame,now) && !measurement(rx,now) && !device_message(rx,now) &&
-           !stream_receive(rx,now) && !packet_receive(rx,now))business(rx,now);
+        Header h{};
+        if(!DecodeHeader(rx.frame,h))++status.invalid_packets;
+        else if(!engine.OnDecodedFrame(rx.frame,h,now) && !measurement(rx,h,now) && !device_message(rx,h,now) &&
+                !stream_receive(rx,h,now) && !packet_receive(rx,h,now))business(rx,h,now);
         engine.Tick(now);
         if(engine.GetState()==State::Fault){clean_fault(now);break;}
-        publish();
+        /* A READY transition must open the gate before the next queued frame. */
+        if(!ready)publish();
     }
     /* Freshness belongs to the source entity, not downstream admission.
      * An expired command closes only that entity; peer devices and inputs
@@ -1037,7 +1058,7 @@ extern "C" void SRNOS_CANRouterLinkService(uint8_t controller,uint32_t now) {
     if(status.time_synchronized && age_ms(now,time_valid_at)>300)status.time_synchronized=false;
     expire_stream(now);
     expire_packet(now);
-    publish();
+    if(!ready)publish();
     if(BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER)
         for(unsigned bus=1;bus<=4;++bus)if(remote_mask&(1u<<(bus-1))) {
             const auto ch=uint8_t(0x80u+bus);

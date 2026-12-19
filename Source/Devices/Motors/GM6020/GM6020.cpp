@@ -1,6 +1,7 @@
 // === GM6020.cpp ===
 
 #include "../state_guard.hpp"
+#include "IO/CAN/Router/can_router_core_internal.h"
 #include "SirinEmbedOS/Devices/Motors/GM6020/GM6020.hpp"
 #include "SirinEmbedOS/Core/Endian.hpp"
 #include <cstring>
@@ -273,7 +274,7 @@ const SRNOS_CANAdapterOps* DJI_GM6020_CanOps() {
 }
 
 int DJI_GM6020_AttachCan(SRNOS_CANChannel ch, DJI_GM6020* obj, uint32_t period_ms) {
-    return SRNOS_CANRouterAttachAdapter(ch, obj, DJI_GM6020_CanOps(), period_ms);
+    return SRNOS_CANRouterCoreAttachAdapter(ch, obj, DJI_GM6020_CanOps(), period_ms, SRNOS_CAN_POLL_PERIODIC_ONLY);
 }
 
 int DJI_GM6020_DetachCan(SRNOS_CANChannel ch, DJI_GM6020* obj) {

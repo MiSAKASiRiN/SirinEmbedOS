@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2026-12-17
+
+- 用自然对齐的字和半字访问加速 memcpy、memset、bzero 及相关 Arm EABI 入口。仅该源文件使用独立编译选项，避免循环被优化成递归调用。
+- Debug 和 Release 的 ARM 模拟各通过 4224 项长度、对齐、返回值及边界检查。已检查反汇编和链接映射，未测板端周期数。
+
 ## Unreleased — RNG 启动标识
 
 - 2026-10-21：新增 boot_identity.c，按 H723 RNG v3.2 conditioning/health-test 流程读取两字启动标识，检查时钟/种子错误，三次有界重试后失败关闭。HSI48 复用既有时钟，无新中断/线程、生成文件或分区修改。Release 构建、EngNaviTest 实板运行与复位标识变化通过；未做随机数统计认证或种子故障注入。

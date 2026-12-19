@@ -4,6 +4,8 @@ C610、C620、GM6020、DMMotor、LK8016E 可在 RouterLink 的 MASTER 构建中�
 
 C++17 父项目包含 `SirinEmbedOS/Devices/Motors/<型号>/<型号>.hpp`，全部类、状态和装配函数位于 `SRNOS::Devices`，例如 `SRNOS::Devices::DJI_C610 motor{1};`。支持的型号为 C610、C620、GM6020、达妙 DM4310、DM4340 V1.1、DM6006、DM8009P 和 LK8016E。达妙四款使用同一个 DM/DM.hpp 入口。
 
+通过内置注册入口接入时，C610、C620、GM6020 只生成周期项。DM 同时支持周期项和紧急项，紧急命令在发送后端接纳后才清除。上述适配器负责完整初始化自己返回的每个发送项。
+
 反馈帧统一为 `SRNOS::Devices::CANFrame`，底层 POD 为 `SRNOS_CANDeviceFrame`；CAN router 使用自有 `SRNOS_CAN*` 公共接口。对象由父项目持有，注册后的生命周期须覆盖路由使用期。父项目明确选择设备、命令、发送周期和使能行为，包含本模块不会自行驱动电机。
 
 反馈解析 `onRxFeedback()`、离线更新 `tick()` 与 `snapshot()` 使用同一短临界区串行访问状态。解析和独立的浮点换算在临界区外，区内只复制状态、读取前值及必要的多圈累计。快照执行一次有界复制并返回 true，无自旋、重试、动态分配或 RTOS 阻塞；`state()` 返回同样的一致快照。不会因高优先级 CAN worker 抢占应用读取而返回半份状态。
@@ -45,6 +47,8 @@ RX 的载荷掩码用于区分共用 SID 的不同 DM 实体；一个电机的�
 
 ## 达妙电机注册与反馈
 
+`DMMotor::suspendOutput(disable)` 在同一临界区清除周期帧和待发管理命令，传入 `true` 时用一次失能请求替代原管理命令。进入停发状态时调用一次，保留反馈和读寄存器应答。不会撤回传输层已经取走的帧，不影响 RouterLink 自身的 STOP。后续调用控制或使能接口会重新提交相应命令。
+
 四款电机共享 `SRNOS::Devices::DMMotor`。在启动配置阶段为每台电机显式传入型号、驱动器 CAN ID、反馈 SID、驱动器当前模式及实读的 `PMAX / VMAX / TMAX`。三个量程必须为有限正数，单位依次为 rad、rad/s、N·m。对象保存配置副本，所有反馈换算和 MIT 发送都使用该实例的量程。机构的目标角、限速、允许前馈力矩由应用另外约束。
 
 下面是父项目配置回调中可调用的注册片段。示例假设一台 4340 V1.1 已配置 MIT 模式、ID 1、反馈 SID 0x31 及下列量程。
@@ -73,6 +77,12 @@ int register_joint() {
 命令 setter 返回 `false` 表示未注册、模式不符、输入非有限或报文与管理指令碰撞等，上一条有效命令继续生效。使能和失能使用紧急队列，Router 接受对应请求后才清除待发标记。标准工作模式与编码量程应与该电机保存的设置一致。型号选择和资料可查[达妙官方选型表](https://raw.githubusercontent.com/dmBots/dmBot/master/2026-Damiao%20Technology-%20Selection%20Guide-2026-10-28.pdf)。
 
 `joint.feedback()` 返回一致的 `DMFeedback`。现场诊断可读无符号原始码、状态高四位及两路温度；控制可读 `position_rad`、`velocity_rad_s`、`torque_nm`、`online` 和 `last_rx_ms`。映射角度保留原始区间，`continuous_position_rad` 累计正反向跨界后的连续角度，单位 rad。默认按完整映射区间 `2 × PMAX` 处理回绕；若实机反馈在每个机械单圈回绕，可在注册时指定 `feedback_period_rad = 6.2831853f`。连续两帧实际位移必须小于半个回绕周期，反馈饱和或中间漏掉整圈时无法从这两帧恢复圈数。首帧和超时后首帧以当前映射角为新基准。默认离线超时 100 ms。
+
+### 本地 DM 位置寄存器
+
+已注册的本地 Classic CAN 电机可在任务中调用 `joint.requestPositionRead(DMPositionRegister::Motor)` 读取 `0x50`，或用 `DMPositionRegister::Output` 读取 `0x51`。请求使用标准帧 `0x7FF`，读命令 `0x33`，软件队列 TTL 为 10 ms。返回 `true` 仅表示入队。每台电机由一个任务发起查询，新请求覆盖上一次的请求与结果。远程通道不支持该调用。
+
+后续周期通过 `const auto reply = joint.positionReply();` 取得快照。等待时 `reply.reg` 为 `DMPositionRegister::None`，收到匹配的首个有限值后包含寄存器、`position_rad` 和收帧时刻 `rx_ms`。应用使用 `SRNOS_TimeMs()` 检查时效，自行处理超时和重试。协议没有事务号，同一轴的同一寄存器应隔开查询。识别到的参数应答不刷新普通反馈、在线状态或连续角。寄存器的零位、回绕和断电保持能力取决于驱动器，SDK 不自动修改圈数。
 
 ## C620 接入示例
 

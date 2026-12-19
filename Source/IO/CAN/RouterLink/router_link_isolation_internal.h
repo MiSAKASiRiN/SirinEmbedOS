@@ -6,18 +6,17 @@ static bool device_open(uint8_t entity) {
         devices[entity-1u].declared && !devices[entity-1u].blocked;
 }
 static void initialize_devices() {
-    if(device_session!=engine.Session()) {
-        /* Device epochs belong to one RouterLink session. A rebooted peer may start
-         * again at generation 1; lifetime diagnostic counters remain local. */
-        for(auto &d:devices) {
-            const uint32_t resets=d.status.reset_count,rejected=d.status.rejected_samples,failures=d.status.event_failures;
-            d={};d.status.reset_count=resets;d.status.rejected_samples=rejected;d.status.event_failures=failures;
-        }
-        for(auto &consumer:consumers)consumer.device_pending=0;
-        device_notice_cursor=0;device_session=engine.Session();
-        /* Physical cancellation/probe state and the frozen adapter map survive
-         * reconnect. Any still-blocked bus is reapplied below before admission. */
+    if(device_session==engine.Session())return;
+    /* Device epochs belong to one RouterLink session. A rebooted peer may start
+     * again at generation 1; lifetime diagnostic counters remain local. */
+    for(auto &d:devices) {
+        const uint32_t resets=d.status.reset_count,rejected=d.status.rejected_samples,failures=d.status.event_failures;
+        d={};d.status.reset_count=resets;d.status.rejected_samples=rejected;d.status.event_failures=failures;
     }
+    for(auto &consumer:consumers)consumer.device_pending=0;
+    device_notice_cursor=0;device_session=engine.Session();
+    /* Physical cancellation/probe state and the frozen adapter map survive
+     * reconnect. Any still-blocked bus is reapplied below before admission. */
     for(size_t i=0;i<engine.RecordCount();++i) {
         const auto &r=engine.Records()[i];if(!can_record(r) || !r.entity || r.entity>MaxRecords)continue;
         auto &d=devices[r.entity-1u];
@@ -176,8 +175,7 @@ static void maintain_downstream(uint32_t now) {
         }
     }
 }
-static bool device_message(const Received &rx,uint32_t now) {
-    Header h{};if(!DecodeHeader(rx.frame,h))return false;
+static bool device_message(const Received &rx,const Header &h,uint32_t now) {
     if(h.type!=Type::DeviceState && h.type!=Type::DeviceAck && h.type!=Type::DeviceReset)return false;
     if(!ready || h.session!=engine.Session()){++status.session_rejects;return true;}
     const auto &f=rx.frame;
@@ -221,25 +219,28 @@ static bool device_message(const Received &rx,uint32_t now) {
 }
 static bool transmit_device(uint32_t now) {
     if(!ready)return false;
-    for(unsigned n=0;n<MaxRecords;++n) {
-        const unsigned index=(device_notice_cursor+n)%MaxRecords;auto &d=devices[index];
+    unsigned index=device_notice_cursor;
+    for(unsigned n=0;n<device_limit;++n) {
+        if(index==device_limit)index=0;
+        auto &d=devices[index++];
         if(!d.declared || !elapsed(now,d.notify_at))continue;
-        uint8_t body[8]{};body[0]=d.status.entity;body[2]=uint8_t(d.status.reason);put32(body+4,d.status.generation);
         Type type;
         if(BuildRole==SRNOS_CAN_ROUTER_LINK_ROUTER) {
-            if(!d.notice)continue;type=Type::DeviceState;body[1]=d.blocked?0:1;
+            if(!d.notice)continue;type=Type::DeviceState;
         } else {
             if(d.request)type=Type::DeviceReset;
             else {
                 if(d.blocked && device_consumers_done(d.status.entity)) {
                     d.ack_ready=true;d.status.state=SRNOS_CAN_ROUTER_LINK_DEVICE_WAITING;
                 }
-                if(!d.ack_ready)continue;type=Type::DeviceAck;body[1]=d.blocked?0:1;
+                if(!d.ack_ready)continue;type=Type::DeviceAck;
             }
         }
+        uint8_t body[8]{};body[0]=d.status.entity;body[2]=uint8_t(d.status.reason);put32(body+4,d.status.generation);
+        if(type!=Type::DeviceReset)body[1]=d.blocked?0:1;
         Frame frame{};EncodeFrame(BuildRole,type,0,engine.Session(),body,sizeof(body),frame);
         if(!push(frame))return false;
-        d.notify_at=now+20u;device_notice_cursor=(index+1u)%MaxRecords;
+        d.notify_at=now+20u;device_notice_cursor=index;
         if(BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER && !d.blocked)d.ack_ready=false;
         return true;
     }

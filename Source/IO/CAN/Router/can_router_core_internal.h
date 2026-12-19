@@ -24,6 +24,16 @@ typedef struct {
     uint32_t (*retry_wait_ms)(SRNOS_CANChannel ch, uint32_t now_ms);
 } SRNOS_CANRouterBackendOps;
 
+/* Built-in writers initialize every returned item. Public adapters retain
+ * zeroed scratch space and both poll kinds on native and remote workers. */
+typedef enum {
+    SRNOS_CAN_POLL_DEFAULT,
+    SRNOS_CAN_POLL_COMPLETE_ITEMS,
+    SRNOS_CAN_POLL_PERIODIC_ONLY
+} SRNOS_CANRouterPollMode;
+
+int SRNOS_CANRouterCoreAttachAdapter(SRNOS_CANChannel ch, void *obj, const SRNOS_CANAdapterOps *ops,
+                                     uint32_t period_ms, SRNOS_CANRouterPollMode mode);
 bool SRNOS_CANRouterCoreConfigurationCompatible(SRNOS_CANChannel ch, const SRNOS_CANControllerConfig *config);
 bool SRNOS_CANRouterCoreHasRegistrations(SRNOS_CANChannel ch);
 /* Startup-only: callbacks see stack copies, and must not retain the pointer. */

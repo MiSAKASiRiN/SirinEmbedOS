@@ -60,7 +60,8 @@
 typedef struct {
     void *obj;
     SRNOS_CANAdapterOps ops;
-    uint32_t period_ms;
+    uint16_t period_ms;
+    uint8_t poll_mode;
     uint32_t next_due_ms;
 } adapter_entry_t;
 
@@ -174,6 +175,7 @@ static SRNOS_CANRouterCtx *s_remote_by_controller[SRNOS_CAN_CONTROLLER_COUNT];
 static unsigned s_remote_count;
 #endif
 
+static_assert(SRNOS_CAN_ROUTER_PERIOD_MS_MAX <= UINT16_MAX);
 static_assert(SRNOS_CAN_ROUTER_MAX_ADAPTERS > 0u && SRNOS_CAN_ROUTER_MAX_ADAPTERS <= 255u,
               "adapter count requires capacity in 1..255");
 static_assert(SRNOS_CAN_ROUTER_GROUP_SHADOWS > 0u && SRNOS_CAN_ROUTER_GROUP_SHADOWS <= 255u,
@@ -489,6 +491,13 @@ extern "C" int SRNOS_CANRouterAttachAdapter(SRNOS_CANChannel ch,
                                           const SRNOS_CANAdapterOps *ops,
                                           uint32_t period_ms)
 {
+    return SRNOS_CANRouterCoreAttachAdapter(ch, obj, ops, period_ms, SRNOS_CAN_POLL_DEFAULT);
+}
+
+extern "C" int SRNOS_CANRouterCoreAttachAdapter(SRNOS_CANChannel ch, void *obj,
+                                                const SRNOS_CANAdapterOps *ops, uint32_t period_ms,
+                                                SRNOS_CANRouterPollMode mode)
+{
     const int access = SRNOS_CANChannelCheckClassic(ch, true);
     if (access) return access;
     if (s_configuration_frozen) return SRNOS_CAN_FROZEN;
@@ -535,7 +544,8 @@ extern "C" int SRNOS_CANRouterAttachAdapter(SRNOS_CANChannel ch,
     adapter_entry_t *entry = &ctx->adapters[ctx->adapter_count];
     entry->obj = obj;
     entry->ops = *ops;
-    entry->period_ms = period_ms;
+    entry->period_ms = static_cast<uint16_t>(period_ms);
+    entry->poll_mode = static_cast<uint8_t>(mode);
     entry->next_due_ms = now_ms;
     ctx->adapter_count++;
     for (size_t i = 0u; i < filter_count; ++i) {
@@ -1053,28 +1063,36 @@ static bool transmit_raw_item(SRNOS_CANRouterCtx *ctx,
     return true;
 }
 
+/* CAN4's single worker interleaves RX between individual TX attempts. Cursor
+ * storage stays in ordinary BSS, leaving the ITCM queue layout unchanged.
+ * Polled items and group accumulators survive a scheduling budget boundary. */
+struct SRNOS_CANTxCursor {
+    uint8_t phase, adapter_index, item_index, item_count, group_index, oneshot_count;
+    uint32_t cycle_ms, tick_ms;
+    bool tick_valid, periodic_scanned;
+    adapter_entry_t adapter;
+};
+static constexpr unsigned cursor_count = SRNOS_CAN_CONTROLLER_COUNT *
+    (SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER ? 2u : 1u);
+static SRNOS_CANTxCursor s_step[cursor_count];
+
+static SRNOS_CANTxCursor &tx_cursor(SRNOS_CANChannel ch)
+{
+    return s_step[SRNOS_CANChannelIsRemote(ch) ?
+        SRNOS_CAN_CONTROLLER_COUNT + ch - SRNOS_CAN_CH_REMOTE1 : ch - 1u];
+}
+
 static bool drain_adapter_urgent(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_t now_ms)
 {
     uint32_t attempts = 0u;
     SRNOS_CANTxItem *items = ctx->tx_scratch.items;
 
-    for (uint32_t i = 0;; ++i) {
-        adapter_entry_t adapter = {};
-        enter_critical();
-        if (i < ctx->adapter_count && ctx->adapters[i].ops.poll_tx) {
-            adapter = ctx->adapters[i];
-        }
-        const bool done = i >= ctx->adapter_count;
-        exit_critical();
-        if (done) {
-            break;
-        }
-        if (!adapter.obj || !adapter.ops.poll_tx) {
-            continue;
-        }
-
+    for (unsigned i = 0; i < ctx->adapter_count; ++i) {
+        const auto &adapter = ctx->adapters[i];
+        if (!adapter.ops.poll_tx || adapter.poll_mode == SRNOS_CAN_POLL_PERIODIC_ONLY) continue;
         if (!SRNOS_CANRouterLinkReadyForChannel(ch)) return false;
-        memset(items, 0, sizeof(ctx->tx_scratch.items));
+        if (adapter.poll_mode == SRNOS_CAN_POLL_DEFAULT)
+            memset(items, 0, sizeof(ctx->tx_scratch.items));
         const size_t n = adapter.ops.poll_tx(adapter.obj,
                                              SRNOS_CAN_TX_KIND_URGENT,
                                              items,
@@ -1111,22 +1129,17 @@ static bool drain_adapter_urgent(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, u
     return true;
 }
 
-static void run_adapter_ticks(SRNOS_CANRouterCtx *ctx, uint32_t now_ms)
+/* Registration freezes before workers start. The channel's TX worker owns
+ * the due dates and cursor. New urgent requests can arrive within a tick. */
+static void run_adapter_ticks(SRNOS_CANRouterCtx *ctx, SRNOS_CANTxCursor &cursor, uint32_t now_ms)
 {
-    for (uint32_t i = 0;; ++i) {
-        adapter_entry_t adapter = {};
-        enter_critical();
-        if (i < ctx->adapter_count && ctx->adapters[i].ops.tick) {
-            adapter = ctx->adapters[i];
-        }
-        const bool done = i >= ctx->adapter_count;
-        exit_critical();
-        if (done) {
-            break;
-        }
-        if (adapter.obj && adapter.ops.tick) {
-            adapter.ops.tick(adapter.obj, now_ms);
-        }
+    if (cursor.tick_valid && cursor.tick_ms == now_ms) return;
+    cursor.tick_valid = true;
+    cursor.tick_ms = now_ms;
+    cursor.periodic_scanned = false;
+    for (unsigned i = 0; i < ctx->adapter_count; ++i) {
+        const auto &adapter = ctx->adapters[i];
+        if (adapter.ops.tick) adapter.ops.tick(adapter.obj, now_ms);
     }
 }
 
@@ -1136,10 +1149,10 @@ extern "C" void SRNOS_CANRouterCoreTickAdapters(SRNOS_CANChannel ch, uint32_t no
 {
     if (SRNOS_CANChannelCheckClassic(ch, false)) return;
     auto *ctx = ctx_of(ch);
-    if (ctx && ctx->adapter_count != 0u) run_adapter_ticks(ctx, now_ms);
+    if (ctx && ctx->adapter_count != 0u) run_adapter_ticks(ctx, tx_cursor(ch), now_ms);
 }
 
-static void drain_periodic(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_t now_ms)
+static void drain_periodic(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_t now_ms, SRNOS_CANTxCursor &cursor)
 {
     uint32_t attempts = 0u;
     auto groups = ctx->tx_scratch.groups;
@@ -1147,25 +1160,13 @@ static void drain_periodic(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_
 
     bool have_groups = false;
 
-    for (uint32_t i = 0;; ++i) {
-        adapter_entry_t adapter = {};
-        enter_critical();
-        if (i < ctx->adapter_count && ctx->adapters[i].ops.poll_tx &&
-            time_reached(now_ms, ctx->adapters[i].next_due_ms)) {
-            ctx->adapters[i].next_due_ms = now_ms + ctx->adapters[i].period_ms;
-            adapter = ctx->adapters[i];
-        }
-        const bool done = i >= ctx->adapter_count;
-        exit_critical();
-        if (done) {
-            break;
-        }
-        if (!adapter.obj || !adapter.ops.poll_tx) {
-            continue;
-        }
-
+    for (unsigned i = 0; i < ctx->adapter_count; ++i) {
+        auto &adapter = ctx->adapters[i];
+        if (!adapter.ops.poll_tx || !time_reached(now_ms, adapter.next_due_ms)) continue;
         if (!SRNOS_CANRouterLinkReadyForChannel(ch)) return;
-        memset(items, 0, sizeof(ctx->tx_scratch.items));
+        adapter.next_due_ms = now_ms + adapter.period_ms;
+        if (adapter.poll_mode == SRNOS_CAN_POLL_DEFAULT)
+            memset(items, 0, sizeof(ctx->tx_scratch.items));
         const size_t n = adapter.ops.poll_tx(adapter.obj,
                                              SRNOS_CAN_TX_KIND_PERIODIC,
                                              items,
@@ -1194,6 +1195,8 @@ static void drain_periodic(SRNOS_CANRouterCtx *ctx, SRNOS_CANChannel ch, uint32_
         }
     }
 
+    /* An exhausted batch can leave due adapters for a same-tick retry. */
+    if (attempts < SRNOS_CAN_ROUTER_PERIODIC_ATTEMPT_MAX) cursor.periodic_scanned = true;
     if (!have_groups) return;
     for (uint32_t i = 0; i < groups.size; ++i) {
         group_acc_t *g = &groups[i];
@@ -1224,7 +1227,8 @@ extern "C" void SRNOS_CANRouterCoreDrainTx(SRNOS_CANChannel ch, uint32_t now_ms)
         return;
     }
 
-    if (ctx->adapter_count != 0u) run_adapter_ticks(ctx, now_ms);
+    auto &cursor = tx_cursor(ch);
+    if (ctx->adapter_count != 0u) run_adapter_ticks(ctx, cursor, now_ms);
 
     if (!drain_oneshots(ctx, ch, now_ms)) {
         return;
@@ -1235,7 +1239,7 @@ extern "C" void SRNOS_CANRouterCoreDrainTx(SRNOS_CANChannel ch, uint32_t now_ms)
     if (!drain_adapter_urgent(ctx, ch, now_ms)) {
         return;
     }
-    drain_periodic(ctx, ch, now_ms);
+    if (!cursor.periodic_scanned) drain_periodic(ctx, ch, now_ms, cursor);
 }
 
 extern "C" uint32_t SRNOS_CANRouterCoreNextTxWait(SRNOS_CANChannel ch, uint32_t now_ms)
@@ -1264,18 +1268,6 @@ extern "C" uint32_t SRNOS_CANRouterCoreNextTxWait(SRNOS_CANChannel ch, uint32_t 
     exit_critical();return wait;
 }
 
-/* CAN4's single worker interleaves RX between individual TX attempts. Cursor
- * storage stays in ordinary BSS, leaving the ITCM queue layout unchanged.
- * Polled items and group accumulators survive a scheduling budget boundary. */
-struct SRNOS_CANTxCursor {
-    uint8_t phase, adapter_index, item_index, item_count, group_index, oneshot_count;
-    uint32_t cycle_ms, tick_ms;
-    bool tick_valid;
-    adapter_entry_t adapter;
-};
-static constexpr unsigned cursor_count = SRNOS_CAN_CONTROLLER_COUNT *
-    (SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER ? 2u : 1u);
-static SRNOS_CANTxCursor s_step[cursor_count];
 /* The link withdraws READY before clearing. The physical worker may hold a
  * copied item; backend_try_accept checks READY again before the submission.
  * Sequence numbers deliberately survive a clear to prevent slot ABA. */
@@ -1283,13 +1275,12 @@ extern "C" void SRNOS_CANRouterCoreClearQueued(SRNOS_CANChannel ch)
 {
     auto *ctx = ctx_of(ch);
     if (!ctx) return;
-    const unsigned cursor_index = SRNOS_CANChannelIsRemote(ch) ?
-        SRNOS_CAN_CONTROLLER_COUNT + ch - SRNOS_CAN_CH_REMOTE1 : ch - 1u;
+    auto &cursor = tx_cursor(ch);
     enter_critical();
     ctx->oneshot.initialized = false;
     SRNOS_CANRouterDetail::oneshot_init(ctx->oneshot);
     ctx->stats.tx_oneshot_depth = 0u;
-    std::memset(&s_step[cursor_index], 0, sizeof(s_step[cursor_index]));
+    cursor = {};
     for (auto &shadow : ctx->shadows) std::memset(&shadow, 0, sizeof(shadow));
     for (auto &group : ctx->tx_scratch.groups) std::memset(&group, 0, sizeof(group));
     std::memset(ctx->tx_scratch.items, 0, sizeof(ctx->tx_scratch.items));
@@ -1370,9 +1361,9 @@ extern "C" void SRNOS_CANRouterCoreResetRemoteAdapter(SRNOS_CANChannel ch,
             SRNOS_CANRouterCoreClearForwardedRoute(ch, &route);
         }
     }
-    const unsigned cursor_index = SRNOS_CAN_CONTROLLER_COUNT + ch - SRNOS_CAN_CH_REMOTE1;
     enter_critical();
-    auto &cursor = s_step[cursor_index];
+    auto &cursor = tx_cursor(ch);
+    cursor.periodic_scanned = false;
     if (cursor.adapter.obj == entry.obj) {
         /* adapter_index already points to the next adapter. Preserve that
          * cursor and accumulated peer groups; discard only this polled batch. */
@@ -1411,12 +1402,8 @@ extern "C" bool SRNOS_CANRouterCoreStepTx(SRNOS_CANChannel ch,uint32_t now_ms)
 {
     auto *ctx=ctx_of(ch);
     if(!ctx || SRNOS_CANChannelCheckClassic(ch, false) != 0 || !SRNOS_CANRouterLinkReadyForChannel(ch))return false;
-    const unsigned cursor_index = SRNOS_CANChannelIsRemote(ch) ?
-        SRNOS_CAN_CONTROLLER_COUNT + ch - SRNOS_CAN_CH_REMOTE1 : ch - 1u;
-    auto &s=s_step[cursor_index];
-    if(ctx->adapter_count && (!s.tick_valid || s.tick_ms!=now_ms)) {
-        s.tick_valid=true;s.tick_ms=now_ms;run_adapter_ticks(ctx,now_ms);
-    }
+    auto &s=tx_cursor(ch);
+    if(ctx->adapter_count)run_adapter_ticks(ctx,s,now_ms);
     /* Queued oneshots retain their priority and expiry semantics on every
      * step; they can preempt a suspended adapter batch without overwriting it. */
 rescan:
@@ -1490,7 +1477,8 @@ rescan:
             continue;
         }
         auto &entry=ctx->adapters[s.adapter_index++];
-        if(!entry.ops.poll_tx || (s.phase==2 && !time_reached(now_ms,entry.next_due_ms)))continue;
+        if(!entry.ops.poll_tx || (s.phase==1 && entry.poll_mode==SRNOS_CAN_POLL_PERIODIC_ONLY) ||
+           (s.phase==2 && !time_reached(now_ms,entry.next_due_ms)))continue;
         if(s.phase==2)entry.next_due_ms=now_ms+entry.period_ms;
         s.adapter=entry;
         if (!SRNOS_CANRouterLinkReadyForChannel(ch)) return false;

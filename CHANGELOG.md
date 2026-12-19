@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — 2026-12-19
+
+- [达妙电机](Source/Devices/Motors/README.md) 增加停发周期控制并可选请求一次失能的接口，保留现有对象布局和反馈处理。
+
+## Unreleased — 2026-12-17
+
+- [达妙电机](Source/Devices/Motors/README.md) 支持本地 Classic CAN 异步读取 `0x50` 和 `0x51`。参数应答与普通状态分开，`DMMotor` 对象布局改变，父工程需重新编译。已完成主机回放，待板端验证。
+
+- 原生 CAN 接收环改为逐槽分发，默认三路静态 DTCM 合计减少 12 KiB。RouterLink 合并接收触发的 TX 通知，Release 单独优化协议解析和服务线程。详见 [CAN 变更](Source/IO/CAN/CHANGELOG.md)。
+- 优化 [板级字节操作](Board/Support/README.md) 和 [Classic CAN、RouterLink](Source/IO/CAN/README.md) 发送与接收路径。保留公开 API、RouterLink v5 帧格式、线程优先级及电机发送周期。
+- 应用 MASTER 与 Minimal OFF、ROUTER 的 Debug、Release 均通过干净构建。ARM 模拟对照覆盖内存边界、发送重试、跨版本握手、重连、设备复位、姿态流和双向分片。实际 CPU 占用及任务截止时间待板端复测。
+
 ## Unreleased — 2026-12-16
 
 - [系统监测](Source/Services/SystemMonitor/README.md) 增加可选 10 ms 与 1 ms ADC 周期，以及按序号读取最近两次转换的接口。默认周期、线程统计和 SirinLink 报告保持 1 Hz。

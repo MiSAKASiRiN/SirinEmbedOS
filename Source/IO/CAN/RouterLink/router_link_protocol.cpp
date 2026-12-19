@@ -278,7 +278,10 @@ bool Engine::ValidateMap() const {
 
 bool Engine::OnFrame(const Frame &frame,uint32_t now_ms) {
     Header header;
-    if (state_==State::Disabled || !DecodeHeader(frame,header) ||
+    return DecodeHeader(frame,header) && OnDecodedFrame(frame,header,now_ms);
+}
+bool Engine::OnDecodedFrame(const Frame &frame,const Header &header,uint32_t now_ms) {
+    if (state_==State::Disabled ||
         frame.id!=(BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER?RouterId:MasterId)) return false;
     if (header.type==Type::Data || header.type==Type::Event || header.type==Type::EventAck ||
         header.type==Type::TimeRequest || header.type==Type::TimeResponse || header.type==Type::AppliedReceipt ||

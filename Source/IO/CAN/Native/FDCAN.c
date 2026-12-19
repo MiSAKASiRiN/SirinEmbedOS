@@ -11,11 +11,6 @@
 #include "IO/can_board.h"
 static FDCAN_HandleTypeDef *_handle(uint8_t bus) { return SRNOS_BoardCANHandle(bus); }
 
-static inline uint32_t _now_us(void) {
-    /* Use HAL ticks if DWT not enabled. Replace with DWT->CYCCNT/scaler if needed. */
-    return HAL_GetTick() * 1000u;
-}
-
 /* DLC to bytes per ISO11898-1 CAN-FD table */
 uint8_t SRNOS_FDCANDlcToLen(uint32_t dlc) {
     static const uint8_t lut[16] =
@@ -32,6 +27,10 @@ typedef struct {
 } rx_ring_t;
 
 _Static_assert(SRNOS_FDCAN_RX_RING_SIZE > 1u && SRNOS_FDCAN_RX_RING_SIZE <= UINT16_MAX, "RX ring index range");
+_Static_assert(sizeof(SRNOS_FDCANRxFrame)==76, "check RX ring DTCM budget");
+_Static_assert((FDCAN_STANDARD_ID | FDCAN_DATA_FRAME | FDCAN_ESI_ACTIVE | FDCAN_CLASSIC_CAN | FDCAN_BRS_OFF)==0 &&
+               (FDCAN_EXTENDED_ID | FDCAN_REMOTE_FRAME | FDCAN_ESI_PASSIVE | FDCAN_FD_CAN | FDCAN_BRS_ON)==0xe0300000u,
+               "HAL RX attribute masks changed");
 static rx_ring_t s_rx1 SRNOS_DTCM_BSS;
 static rx_ring_t s_rx2 SRNOS_DTCM_BSS;
 static rx_ring_t s_rx3 SRNOS_DTCM_BSS;
@@ -331,25 +330,20 @@ bool SRNOS_FDCANTryTx(uint8_t bus,
     }
 }
 
-/* ==== Public: RX pop (task context) ==== */
-
-size_t SRNOS_FDCANRxPop(uint8_t bus,
-                        SRNOS_FDCANRxFrame *out,
-                        size_t max_count)
+size_t SRNOS_FDCANRxDrain(uint8_t bus, size_t limit, SRNOS_FDCANRxHandler handle)
 {
-    rx_ring_t* ring = _ring(bus);
-    if (!ring || !out || max_count == 0) return 0;
-
+    rx_ring_t *ring = _ring(bus);
+    if (!ring || !handle || !limit) return 0;
+    uint16_t r = __atomic_load_n(&ring->r, __ATOMIC_RELAXED);
+    const uint16_t w = __atomic_load_n(&ring->w, __ATOMIC_ACQUIRE);
     size_t n = 0;
-    uint16_t r = __atomic_load_n(&ring->r,__ATOMIC_RELAXED);
-    uint16_t w = __atomic_load_n(&ring->w,__ATOMIC_ACQUIRE);
-
-    while ((r != w) && (n < max_count)) {
-        out[n] = ring->buf[r];
+    while (r != w && n < limit) {
+        handle(bus, &ring->buf[r]);
         r = (uint16_t)((r + 1u) % SRNOS_FDCAN_RX_RING_SIZE);
-        n++;
+        /* The ISR cannot reuse the borrowed slot until dispatch completes. */
+        __atomic_store_n(&ring->r, r, __ATOMIC_RELEASE);
+        ++n;
     }
-    __atomic_store_n(&ring->r,r,__ATOMIC_RELEASE);
     return n;
 }
 
@@ -416,17 +410,21 @@ static void _rx_from_fifo(FDCAN_HandleTypeDef* h, uint8_t bus, uint32_t fifo) {
         uint16_t next_w=(uint16_t)((w+1u)%SRNOS_FDCAN_RX_RING_SIZE);
         bool full=next_w==__atomic_load_n(&ring->r,__ATOMIC_ACQUIRE);
         /* Drop new frames when full. The producer never modifies the reader
-         * index or a slot that the reader might still be copying. */
+         * index or a slot that the reader is still dispatching. */
+        FDCAN_RxHeaderTypeDef header;
         SRNOS_FDCANRxFrame discard;
         SRNOS_FDCANRxFrame *dst=full?&discard:&ring->buf[w];
-        if(HAL_FDCAN_GetRxMessage(h,fifo,&dst->hdr,dst->data)!=HAL_OK) {
+        if(HAL_FDCAN_GetRxMessage(h,fifo,&header,dst->data)!=HAL_OK) {
             ++SRNOS_FDCANDiagnostics[bus-1u].rx_error_cnt;
             break;
         }
         ++SRNOS_FDCANDiagnostics[bus-1u].rx_isr_cnt;
         if(full) ++SRNOS_FDCANDiagnostics[bus-1u].rx_overrun_cnt;
         else {
-            dst->ts_us=_now_us();
+            dst->id=header.Identifier;
+            dst->dlc=header.DataLength;
+            dst->attributes=header.IdType | header.RxFrameType | header.ErrorStateIndicator |
+                            header.FDFormat | header.BitRateSwitch;
             __atomic_store_n(&ring->w,next_w,__ATOMIC_RELEASE);
             published=true;
         }

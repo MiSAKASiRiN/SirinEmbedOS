@@ -119,9 +119,11 @@ TTL 约束软件队列等待，在进入 backend 提交前检查；不取消已�
 | `SRNOS_CAN1_RX/TX`、`SRNOS_CAN2_RX/TX`、`SRNOS_CAN3_RX/TX` | 6 | 4096 B | 48 |
 | `SRNOS_CAN4`（收发共用） | 1 | 4096 B | 47 |
 
-原生 RX 每轮最多 32 帧，每次取 4 帧；满批次保留就绪事件并 Yield，空闲等待通知。CAN4 的收发批次和 5 ms 兜底见下文。等待位于周期统计之外，处理期间的 I/O、抢占和中断计入墙钟。应用回调与 TLS 还会消耗任务栈，栈容量不能代替实测水位。
+原生 RX 每轮最多 32 帧，逐槽分发，满批次保留就绪事件并 Yield，空闲等待通知。CAN4 的收发批次和 5 ms 兜底见下文。等待位于周期统计之外，处理期间的 I/O、抢占和中断计入墙钟。应用回调与 TLS 还会消耗任务栈，栈容量不能代替实测水位。
 
 TX 入队与完成通知立即唤醒，无 adapter 和排队项时永久阻塞；仅有排队 one-shot 时按其最早过期点等待。CAN4 查询 FIFO 或提交帧发生 SPI 错误时，失败不一定产生后续 CAN 中断，因此为仍在排队的请求设置 1 ms 重试截止点；持续错误也受原 one-shot TTL（默认 20 ms）约束，队列清空后不再重试唤醒。真正的硬件 FIFO 满仍等待 TX 中断或 TTL，不增加原生 CAN 的固定重试。存在 adapter 的 tick/poll_tx 时仍保留 1 ms 工作节奏，因为原合同的 urgent poll 没有额外 ready 通知，不能只按周期发送间隔休眠。该 1 ms 是已注册业务的工作合同，空配置不再周期唤醒。
+
+原生和远端 Classic 发送线程在同一毫秒内只执行一次适配器 tick。完整扫描周期任务后，本毫秒内的新唤醒仍检查 one-shot 和紧急命令。达到批次上限或重置远端设备时允许重新扫描。RouterLink 主控由同一线程提交和发送远端命令，外部入队、接收和硬件发送完成仍可唤醒线程。
 
 父项目仅包含公开的 `Channel.h`、`RouterLink.h`、`Controller.h`、`Router/CAN.h`、`External/ExternalCAN.h` 或 `FD/CANFD.h`。worker、ISR 和冻结/启动装配声明位于私有头；GetStats(ch, out)/GetStats(dev, out) 在任务上下文返回调用者拥有的副本，禁止缓存旧版本内部统计指针。原生诊断与调试观测符号统一 SRNOS_ 前缀。
 
@@ -131,15 +133,17 @@ TX 入队与完成通知立即唤醒，无 adapter 和排队项时永久阻塞�
 
 本地 Classic 每路固定预留 64 个 adapter 槽和 64 个 RX 路由槽，远程默认分别为 16 和 32；原始订阅与 adapter 共用 RX 槽。注册只占已有槽，不按协议数追加 heap；设备对象、应用缓存与增容另占 RAM。应检查 Attach/Subscribe 返回值，不能把固定上限当成所有注册一定成功。
 
-Classic CAN Router 为四个本地通道保存静态存储，包含通道路由、adapter、one-shot 队列、group shadow、发送暂存与统计，实际字节数随公共 ops 与容量配置变化，应核对目标 map；通道 1..4 映射到索引 0..3，通过 `SRNOS_ITCM_BSS` 放入 ITCM；SDK 在 ApplicationConfigure/总线注册之前清零。禁止全局构造中访问该专用状态。FD 每路 32 个订阅、统计与 backend 元数据保留在普通 D1 BSS，支持 heap 建立前的配置注册。64 个 TX 槽及其索引仅为冻结成普通 FD、未被 RouterLink 占用的通道在 SDK 启动阶段各分配一块 heap_5 存储；Classic 与专用 RouterLink 通道不占这块 FD TX 存储。预算按实际私有存储大小加每次分配 32 B 裕量计入 `SRNOS_SystemHeapBudget()`；每次分配前以同一预算检查 heap_5 最大空闲块。此检查仅在 heap 已建立、调度未启动且 ISR 禁止分配时执行；32 B 覆盖当前 8 B 块头、8 B 对齐及不拆分的尾部余量。容量不足时先回收本次已分配块再阻止继续启动，避免不可返回的 malloc-failed hook 先于清理触发；全部分配成功才发布就绪。成功分配存续至固件结束，收发路径不再分配。Classic 使用七个 worker（见上表），原生 RX 每轮预算为 32 帧，每次仅搬运 4 帧以留出 FD 回调栈空间。原生 RX ring 仍在 DTCM，SPI/DMA staging 仍在可达 SRAM，软件上下文不是 DMA 缓冲。
+Classic CAN Router 为四个本地通道保存静态存储，包含通道路由、adapter、one-shot 队列、group shadow、发送暂存与统计，实际字节数随公共 ops 与容量配置变化，应核对目标 map；通道 1..4 映射到索引 0..3，通过 `SRNOS_ITCM_BSS` 放入 ITCM；SDK 在 ApplicationConfigure/总线注册之前清零。禁止全局构造中访问该专用状态。FD 每路 32 个订阅、统计与 backend 元数据保留在普通 D1 BSS，支持 heap 建立前的配置注册。64 个 TX 槽及其索引仅为冻结成普通 FD、未被 RouterLink 占用的通道在 SDK 启动阶段各分配一块 heap_5 存储；Classic 与专用 RouterLink 通道不占这块 FD TX 存储。预算按实际私有存储大小加每次分配 32 B 裕量计入 `SRNOS_SystemHeapBudget()`；每次分配前以同一预算检查 heap_5 最大空闲块。此检查仅在 heap 已建立、调度未启动且 ISR 禁止分配时执行；32 B 覆盖当前 8 B 块头、8 B 对齐及不拆分的尾部余量。容量不足时先回收本次已分配块再阻止继续启动，避免不可返回的 malloc-failed hook 先于清理触发；全部分配成功才发布就绪。成功分配存续至固件结束，收发路径不再分配。Classic 使用七个 worker（见上表），原生 RX 环每槽 76 B，默认每路 128 槽，留一个空槽区分满与空。三路共 29,184 B 帧存储，另计索引和对齐。原生 RX 环保留在 DTCM，SPI/DMA staging 仍在可达 SRAM，软件上下文不是 DMA 缓冲。
 
 ## 调度与恢复
+
+RouterLink 使用独立的 16 帧接收队列。接收线程在临界区内直接写入队尾，满时丢最旧帧并累计 `rx_overflow`。从空变为非空时在退出临界区后通知 TX。TX 每轮最多接收 16 帧，等待前检查剩余队列，有积压时等待时间为零，空闲时保留 1 ms 服务上限。其他发送和故障通知保持独立。Release 对 RouterLink 协议与服务源文件使用 `-O2`。
 
 P0 为 CAN1/2/3 收发与 BMI/LSM/INS（Realtime / 48），P1 为 CAN4 收发及 UART 的 Serial/RC/Referee/RS485 worker（High7 / 47）。共享 SPI4 分发者保持 Realtime1（49），I2C4 保持 High6（46）。NVIC 的 FDCAN1–3、IMU EXTI9_5、SPI4 及其 DMA 为 5；MCP EXTI15_10、五路 UART IRQ 及十路 UART DMA IRQ 为 6。CAN4 使用一个 4 KiB 服务线程。CAN 回调必须有界、不可阻塞；永久高负载仍可能挤占较低优先级任务，不能仅凭优先级声明实时保证。
 
 RX/TX 使用 FreeRTOS 直接任务通知 index 0，Kernel 生命周期控制使用 index 1；ISR 直接唤醒对应 worker，无 Timer daemon 中转。CAN4 单线程保存初始化前 pending 位，并接收 RX/TX/共享 INT；初始化成功才发布句柄，失败不留失效任务引用。通知位可合并，帧仍由 FIFO/ring 保存。原生 TX 每批完成只通知一次，但逐帧完成计数保持。
 
-原生 RX ring 采用单生产者/单消费者 acquire/release 发布；满时丢弃新帧并计数，ISR 不推进消费者索引。ISR 只处理入口看到的 FIFO 数量，持续到达由后续 IRQ 承接；worker 每轮仍最多 32 帧，每次搬运 4 帧。冻结路由表按 ID 二分后直接遍历，不逐帧复制订阅表或进临界区；冻结前保留快照路径。TX 无 adapter 时只处理 one-shot，group scratch 按实际使用初始化。自维护 CAN/SPI 热路径在 Release 使用 -O2，具体文件由 SDK CMake 配置。
+原生 RX ring 采用单生产者/单消费者 acquire/release 发布；满时丢弃新帧并计数，ISR 不推进消费者索引。ISR 只处理入口看到的 FIFO 数量，持续到达由后续 IRQ 承接；worker 读取本轮写索引后逐帧处理，回调返回才归还该槽，每轮最多处理 32 帧。分发期间到达的帧通过后续通知继续处理。冻结路由表按 ID 二分后直接遍历，不逐帧复制订阅表或进临界区；冻结前保留快照路径。TX 无 adapter 时只处理 one-shot，group scratch 按实际使用初始化。自维护 CAN/SPI 热路径在 Release 使用 -O2，具体文件由 SDK CMake 配置。
 
 CAN4的状态/UA读取、RAM操作与UINC合并为每帧一个私有SPI序列，各物理事务之间仍允许IMU优先插入。错误恢复、诊断和回调统一由P1 `SRNOS_CAN4` 执行，应用回调必须有界且非阻塞，不持设备锁。
 
