@@ -129,6 +129,7 @@ SRNOS_MessageResult AppReadStatus(SRNOS_MessageInfo *info, uint8_t *data, size_t
 | VT02/VT12 | 单独分配 115200、8N1、非反相 UART，设置 `remote.vt02_port`。键鼠走 Input，`0x0302` 自定义数据走 Message。[VT02/VT12 指南](VT02VT12.md) |
 | 裁判 / RS485 | 裁判使用 115200、8N1、RX/TX 并设置 `referee_port`；板上 RS485 固定 UART7，用 RS485 模式并在绑定回调登记端点。[裁判](../Source/Services/Referee/README.md) · [RS485](../Source/IO/RS485/README.md) |
 | 自定义 SirinLink 主机命令 | 保留 USB 和 SirinLink，设置 `config->sirin_link_setup`。在该回调调用 `SRNOS_SirinLinkRegisterExec()` 并返回结果，主机通过 CDC1 或 ECM 协议 TCP 调用命令。普通 Message UART 提供 V2 EVENT 收发；完整主机命令和参数服务共用 SirinLink。[可编译命令注册示例](../Source/Services/SirinLink/README.md#父项目注册) |
+| ECM 与有线消息分流 | 配置 ECM 后开启 Ethernet 和 `network.message_lan.enabled`，声明独立子网和 Message UDP 端口。参见[配置与预算](../Source/Services/Network/README.md#ecm-与有线消息分流)。 |
 | USB 网卡主机服务 | 启用网络扩展，在启动配置填写 USB 身份、协议 TCP、遥测 UDP 与可选日志 TCP 端口。诊断描述可在 `sirin_link_setup` 中按需注册。[配置片段与资源预算](USBHost.md) · [诊断目录](../Source/Services/SirinDiag/README.md) |
 | 日志与只读遥测 | 默认 CDC0 输出文本日志；若添加 UART 日志后端，还需分配独占的 TX 端口。只读变量登记名称、单位、类型、主机订阅频率上限，在采样任务中发布带时间戳的值。[Logging](../Source/Services/Logging/README.md) · [遥测示例](../Examples/Telemetry/README.md) |
 | 可修改并保存的变量 | 注册带稳定 ID、默认值和范围的 `Persistent<T>`，设置非零 `parameter_application_id` 和兼容版本。保留 `storage.enabled`、`load_parameters` 以启用启动加载；通过主机保存时还需启用 USB、SirinLink 和 `sirin_link_storage_enabled`。运行期 WRITE 更新 RAM，显式 SAVE 写入 EEPROM。多项参数在同一业务周期用 `SRNOS_ParametersSnapshot()` 读取一致副本。[配置及一致快照示例](../Examples/Parameters/README.md) · [EEPROM 布局](Storage.md) |

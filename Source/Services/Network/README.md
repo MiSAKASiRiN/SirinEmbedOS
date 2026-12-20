@@ -151,10 +151,10 @@ bool take_stop_event(void)
 ## 所有权、调度与资源
 
 `NO_SYS=1` 不意味着忙循环：所有 lwIP 调用（含 `sys_check_timeouts`）仅发生在
-优先级 15、6 KiB 栈的 Network worker。每轮最多读取四帧、默认处理一条 UDP 发送，
+优先级 15、6 KiB 栈的 Network worker。每轮每个在线接口最多读取四帧、默认处理一条 UDP 发送，
 随后显式等待 5 ms；Kernel 的 loop period 字段仅用于统计，不能替代等待。
-服务私有预算函数复用创建线程的栈常量，额外保守预算保持 7 KiB RTOS heap，协议栈使用独立 8 KiB 静态 D1 heap，
-不向应用堆动态申请内存。默认配置使用共享 TX 两槽、一个 worker pending 槽，四端口各
+Network 线程预算为 7 KiB RTOS heap。lwIP 使用独立的静态 D1 heap，基础模式 8 KiB，扩展模式 32 KiB。
+默认配置使用 TX 两槽，等待 ARP 的报文留在队首，四端口各
 一个 RX 槽；未配置端口不建立 queue/PCB，固定容量存储仍计入链接预算。
 接收策略共用一个约 1.5 KiB 的 worker 静态快照缓冲，不额外增加每端口完整报文槽，
 不增加线程栈；锁存标记与队列的修改由短临界区共同保护。
@@ -165,10 +165,10 @@ Network 与 lwIP 固定工作区占用静态 D1，具体字节数按最终 map �
 MAC/PHY/DMA 仍由 Ethernet worker 唯一持有。向二层交付时核对预期 link epoch，
 避免服务被抢占期间恢复链路后把旧报文重新标记为新 epoch。
 
-UDP 的排队和等待 ARP 总寿命 100 ms；先确认邻居表再调用 `udp_sendto`，避免把
+UDP 的排队和等待 ARP 总寿命 100 ms；先确认邻居表再调用 `udp_sendto_if`，避免把
 应用负载放入 lwIP 更长的 ARP 等待队列。满/过期/链路变化丢弃。交给 Ethernet 后
 仍受二层自身 100 ms 队列期限约束，因此不是端到端 100 ms 交付承诺。UDP RX
-普通值 100 ms 过期；所有 link epoch 变化（包括两轮间完成断开重连）清理普通
+普通值 100 ms 过期；各接口 link epoch 变化（包括两轮间完成断开重连）清理本接口普通
 收发队列和 ARP，保留尚未消费的锁存事件。
 ICMP 等栈自产报文可能使用 lwIP 默认的有限 ARP 等待；不承载应用控制命令。
 
@@ -205,3 +205,20 @@ USB IRQ 使用静态 RX/TX 各 4 帧，最大 1514 B；不调用 lwIP 或分配�
 成功不等于送达。网络读取有界，TCP 窗口负责背压，不阻塞 CAN/UART 服务。
 
 诊断会话和父项目接入接口见 [SirinDiag](../SirinDiag/README.md)。
+
+## ECM 与有线消息分流
+
+默认 `network.message_lan.enabled=false`，所有网络服务沿用一个接口。启用分流前先按 [USB 主机接入](../../../Docs/USBHost.md) 配好 ECM，随后在启动回调中补充有线配置。下例使用静态地址，两个网段必须互不重叠，不配置网关。
+
+```cpp
+config->ethernet.enabled = true;
+config->messages.udp_port = 5002;
+config->network.message_lan = {true, {192,168,1,70}, {255,255,255,0}};
+config->network.ntp = {true, {192,168,1,50}, 60000};
+```
+
+- 主接口承载 TCP、`udp_ports[]`、DHCP 和 mDNS。Message UDP 监听端口单独注册，绑定 LAN8720，收发使用同一有线接口。NTP 可选，启用后只通过有线接口工作。两个接口均支持单播 Ping，不转发数据。
+- 需要 USB 只做诊断时，应用应禁用 `messages.host_enabled` 并从 `remote.sirinrmt_transports` 排除 `SRNOS_MESSAGE_HOST`。UDP 分流本身不修改 Host 或图传注册。
+- 两个 netif 共用一份 lwIP、Network 线程与报文工作区。按接口分别维护 ARP、链路代次、发送队列和每轮收发上限。任一接口可先上线。ECM 断开重置 TCP，有线断开使已授时的时钟进入保持状态。
+- `SRNOS_NetworkGetStatus` 返回主接口状态和系统 NTP 计数。`SRNOS_NetworkGetMessageLANStatus` 返回有线接口快照，未启用分流时返回 false。
+- 有线二层线程预算 5 KiB。额外有线状态和发送队列只在启动时分配，计入 `SRNOS_SystemHeapBudget`。有线消息端口只接收协议原始帧，发送长度上限为 `SRNOS_PROTOCOL_MAX_RAW_LEN`。两槽配置在当前 H723 上申请 1372 B，另计 32 B 分配余量。每增加一槽，有线侧增加 516 B。

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-21
+
+- 增加可选 [ECM 与有线消息分流](Source/Services/Network/README.md#ecm-与有线消息分流)。网络配置结构增加字段，使用方应整体重编译。Minimal 三种 CAN 角色和应用四种构建通过，双口功能完成离线回放，待板端验证。
+
 ## Unreleased — 2026-12-20
 
 - [编译期配置](Docs/Config.md#编译期资源预算)可分别固定 CAN 线程到 DTCM、裁判线程与绑定串口的发送队列和锁到 D1。两个开关默认关闭。修正裁判供电位读取。Minimal 与启用两项的父项目均通过 Debug 和 Release 构建，板端验证限于启动与失能状态，裁判协议只完成离线回放。

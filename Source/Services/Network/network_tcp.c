@@ -90,11 +90,12 @@ static err_t accepted(void *arg, struct tcp_pcb *pcb, err_t err) {
     tcp_abort(pcb);
     return ERR_ABRT;
 }
-static struct tcp_pcb *SRNOS_NetworkTCPListenOn(uint16_t port, unsigned slot) {
+static struct tcp_pcb *SRNOS_NetworkTCPListenOn(uint16_t port, unsigned slot, struct netif *interface) {
     struct tcp_pcb *p = tcp_new();
     if (!p)
         return NULL;
-    if (tcp_bind(p, IP_ADDR_ANY, port) != ERR_OK) {
+    tcp_bind_netif(p, interface);
+    if (tcp_bind(p, netif_ip_addr4(interface), port) != ERR_OK) {
         tcp_abort(p);
         return NULL;
     }
@@ -107,12 +108,12 @@ static struct tcp_pcb *SRNOS_NetworkTCPListenOn(uint16_t port, unsigned slot) {
     tcp_accept(listener, accepted);
     return listener;
 }
-bool SRNOS_NetworkTCPInitialize(const SRNOS_NetworkConfig *config) {
+bool SRNOS_NetworkTCPInitialize(const SRNOS_NetworkConfig *config, struct netif *interface) {
     shared_ports = config->sirin_link_udp_port != 0;
     if (!config->tcp_port) return true;
-    struct tcp_pcb *control = SRNOS_NetworkTCPListenOn(config->tcp_port, 0);
+    struct tcp_pcb *control = SRNOS_NetworkTCPListenOn(config->tcp_port, 0, interface);
     if (!control) return false;
-    if (config->log_tcp_port && !SRNOS_NetworkTCPListenOn(config->log_tcp_port, 1)) {
+    if (config->log_tcp_port && !SRNOS_NetworkTCPListenOn(config->log_tcp_port, 1, interface)) {
         tcp_close(control);
         return false;
     }
@@ -225,7 +226,8 @@ void SRNOS_TCPClose(uint32_t id) {
 
 #else
 #include "network_local.h"
-bool SRNOS_NetworkTCPInitialize(const SRNOS_NetworkConfig *config) {
+bool SRNOS_NetworkTCPInitialize(const SRNOS_NetworkConfig *config, struct netif *interface) {
+    (void)interface;
     return config->tcp_port == 0;
 }
 void SRNOS_NetworkTCPStep(void) {}

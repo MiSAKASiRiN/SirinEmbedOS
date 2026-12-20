@@ -119,6 +119,7 @@ bool SRNOS_NTPInitialize(const SRNOS_NTPConfig *config,struct netif *interface)
     /* Bind after all application ports: lwIP chooses an unused ephemeral port. */
     if (!ntp.pcb) return false;
     if (udp_bind(ntp.pcb,IP_ADDR_ANY,0)!=ERR_OK) { udp_remove(ntp.pcb);ntp.pcb=NULL;return false; }
+    udp_bind_netif(ntp.pcb,interface);
     udp_recv(ntp.pcb,ntp_receive,NULL);
     return true;
 }
@@ -157,7 +158,7 @@ void SRNOS_NTPStep(bool up,uint32_t epoch)
     ntp_encode(packet+40,clock.absolute_valid?clock.unix_us:clock.uptime_us);
     memcpy(ntp.transmit_stamp,packet+40,8);
     pbuf_take(p,packet,sizeof(packet));
-    if (udp_sendto(ntp.pcb,p,&ntp.server,123)==ERR_OK) {
+    if (udp_sendto_if(ntp.pcb,p,&ntp.server,123,ntp.interface)==ERR_OK) {
         ntp.status.pending=true;++ntp.status.requests;
     } else { ++ntp.status.send_errors;ntp_backoff(now); }
     pbuf_free(p);

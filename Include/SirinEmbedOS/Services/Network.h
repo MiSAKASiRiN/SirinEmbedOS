@@ -60,7 +60,7 @@ typedef struct {
     /** Per-port opt-in. NULL preserves full-drops-newest behavior. */
     SRNOS_UDPReceiveSelector udp_rx_select[SRNOS_UDP_PORT_LIMIT];
     SRNOS_NTPConfig ntp;
-    bool usb_ecm; /* Select USB ECM instead of LAN8720; startup-only. */
+    bool usb_ecm; /* Select USB ECM as primary; startup-only. */
     bool dhcp_server; /* ECM only, one directly attached peer, no router/DNS options. */
     uint8_t dhcp_peer[4];
     uint16_t tcp_port; /* Zero disables listener; two bounded connections. */
@@ -71,6 +71,12 @@ typedef struct {
     uint16_t sirin_link_udp_port;
     /* Optional session-bound text log listener. Requires shared ECM mode. */
     uint16_t log_tcp_port;
+    /* Optional second interface alongside ECM. Message UDP and NTP use
+     * only this directly connected LAN. Subnets must be disjoint. */
+    struct {
+        bool enabled;
+        uint8_t address[4], netmask[4];
+    } message_lan;
 } SRNOS_NetworkConfig;
 typedef struct {
     bool enabled, ready, link_up;
@@ -100,6 +106,9 @@ SRNOS_NetworkResult SRNOS_UDPReceive(uint16_t local_port, SRNOS_UDPDatagram *dat
 /** Task-only snapshot. submitted means accepted by stack/Ethernet queue, not
  * transmitted or acknowledged. See EthernetGetStatus for MAC completion. */
 bool SRNOS_NetworkGetStatus(SRNOS_NetworkStatus *status);
+/** Task-only wired snapshot in split mode. NetworkGetStatus retains the
+ * primary link counters and the system NTP status. */
+bool SRNOS_NetworkGetMessageLANStatus(SRNOS_NetworkStatus *status);
 #define SRNOS_TCP_CONNECTION_LIMIT 2u
 #define SRNOS_TCP_BUFFER_BYTES 4096u
 typedef struct {

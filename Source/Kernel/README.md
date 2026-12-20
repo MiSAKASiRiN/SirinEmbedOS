@@ -264,6 +264,8 @@ P0 为 CAN1/2/3 收发与 BMI/LSM/INS（Realtime / 48），P1 为 CAN4 收发及
 
 ## 静态 IPv4 接入
 
+`network.message_lan.enabled` 需要同时配置 ECM、`ethernet.enabled` 与非零 `messages.udp_port`。启动预算分别计入二层线程和有线接口存储。主接口与有线消息接口共用一个 Network 线程。
+
 Kernel 在冻结配置后装配 Network worker，并将其启动开销计入 heap 预算。网络开关、线程资源和协议栈存储合同统一见 [Network](../Services/Network/README.md#所有权调度与资源)。
 
 ## 输入与消息启动顺序

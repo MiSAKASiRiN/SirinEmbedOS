@@ -164,6 +164,8 @@ SRNOS_SystemResult SRNOS_SystemValidate(const SRNOS_SystemConfig *c)
         if(!available)return SRNOS_SYSTEM_CONFLICT;
     }
 #endif
+    if(c->network.message_lan.enabled && (!c->ethernet.enabled || !c->messages.udp_port))
+        return SRNOS_SYSTEM_INVALID;
     if((c->messages.host_enabled&&!c->sirin_link_enabled)||
        (c->messages.udp_port&&!c->network.enabled)||
        ((c->remote.sirinrmt_transports&SRNOS_MESSAGE_HOST)&&!c->messages.host_enabled)||

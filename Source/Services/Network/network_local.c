@@ -125,6 +125,7 @@ bool SRNOS_NetworkLocalInitialize(const SRNOS_NetworkConfig *c, struct netif *n)
             udp_remove(p);
             return false;
         }
+        udp_bind_netif(p, n);
         udp_recv(p, dhcp, NULL);
     }
     if (c->mdns_hostname[0]) {

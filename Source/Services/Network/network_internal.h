@@ -12,5 +12,6 @@ typedef bool (*SRNOS_NetworkDatagramHandler)(void *user, uint16_t local_port,
     const SRNOS_UDPDatagram *datagram);
 bool SRNOS_NetworkBindDatagramHandler(uint16_t port,
     SRNOS_NetworkDatagramHandler handler, void *user);
+bool SRNOS_MessageLANDestinationValid(const SRNOS_NetworkConfig *config, const uint8_t ip[4]);
 bool SRNOS_NetworkDestinationValid(const SRNOS_NetworkConfig *config, const uint8_t ip[4]);
 #endif

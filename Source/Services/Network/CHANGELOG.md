@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-21
+
+- 支持 ECM 主接口和 LAN8720 消息接口并行，按接口绑定 UDP、TCP、DHCP 和 NTP。每个接口独立维护链路代次、发送队列和 ARP 等待。ARM 回放验证两个接口独立收发、断连重连、跨接口投递拒绝、DHCP、TCP 握手响应、NTP 校时与保持。未进行双口实板验证。
+
 ## Unreleased — 2026-12-06 UDP 突发发送
 
 - 父项目可用 `SRNOS_UDP_TX_BURST` 配置网络线程每轮的发送预算与队列容量，默认每轮一包、两槽。混合 5 Hz 与 100 Hz 的 SOURCE 遥测可配置为每轮三包。

@@ -33,6 +33,8 @@ SirinEmbedOS是一个基于OmniCtrl系列机器人主控板（开源地址：[RM
 
 默认 USB 复合设备提供两个 CDC 串口。CDC0 输出普通文本日志，CDC1 使用 SirinLink V2 承载命令、参数和遥测。父项目也可在启动配置选择 USB ECM，在同一个主机会话中通过 TCP 操作参数与命令、通过 UDP 接收遥测，并独立打开 TCP 日志。两种模式使用同一套注册、采样和日志接口。[USB 主机接入](Docs/USBHost.md)
 
+ECM 可与 LAN8720 并行，Message UDP 和 NTP 使用独立的有线子网。参见 [ECM 与有线消息分流](Source/Services/Network/README.md#ecm-与有线消息分流)。
+
 本项目自带一些协议的解析和封装，如VT02 VT03 WFLY等，CAN总线自带DJI RM系列电机、达妙系列电机等，可进行扩展。同时还自定义了一些协议，如SirinLink是基于COBS分帧进行的Raw传输协议、SirinRMT是遥控数据协议（可能在后续更新协议规定，不保证向下兼容，也可以由父项目自定义）。注意协议间层级不一样，如SirinLink可以跑在UART上，然后实现SirinRMT over SirinLink等。
 
 项目在初始化时可以使用类似设备树的方式进行配置，来适应不同的外设需求组合，如在CANx上注册一个CANID为y的z品牌电机，或者在UARTx上注册一个SirinLink协议的设备。父项目可以通过SirinEmbedOS提供的接口注册自己的业务回调，SirinEmbedOS会在接收到数据时调用这些回调。
