@@ -1,7 +1,7 @@
 // LK8016E.cpp
 // MG-supported commands: 0x80/0x88/0x81/0xA1/0xA2/0xA3..0xA8/0x280
 // Note: 0xA0 open-loop power/voltage is MS-only and not supported by MG.
-#include "../state_guard.hpp"
+#include "../../state_guard.hpp"
 #include "SirinEmbedOS/Devices/Motors/LK8016E/LK8016E.hpp"
 #include <cstring>
 #include <cmath>

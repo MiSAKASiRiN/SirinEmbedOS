@@ -8,7 +8,7 @@ namespace SRNOS::Devices::Detail {
 
 /* Fixed-board serialization for RX, timeout updates and snapshot copies.
  * No scheduler dependency, allocation, spin or blocking; preserve a stronger
- * caller mask. Priority 0..4 handlers must not access these motor objects. */
+ * caller mask. Priority 0..4 handlers must not access guarded devices. */
 class StateGuard {
 public:
     StateGuard() : saved_(__get_BASEPRI()) {

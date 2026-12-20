@@ -32,6 +32,7 @@ set(SRNOS_DEVICES_SOURCES
     Source/Devices/WS2812/WS2812.c
     Source/Devices/WS2812/ws2812_critical.c
     Source/Devices/NaviVision/NaviVision.cpp
+    Source/Devices/OMXBatV2/OMXBatV2.cpp
     Source/Devices/Supercapacitor/Supercapacitor.cpp
 )
 if(SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE STREQUAL "OFF")

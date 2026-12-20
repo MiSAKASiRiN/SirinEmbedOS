@@ -1,6 +1,6 @@
 // === C620.cpp ===
 
-#include "../state_guard.hpp"
+#include "../../state_guard.hpp"
 #include "IO/CAN/Router/can_router_core_internal.h"
 #include "SirinEmbedOS/Devices/Motors/C620/C620.hpp"
 #include "SirinEmbedOS/Core/Endian.hpp"

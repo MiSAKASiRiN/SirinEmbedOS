@@ -23,7 +23,7 @@
 | 主控连接独立 FDCAN Router 板 | [RouterLink 编译角色、远程电机与姿态](FDCANRouter.md) |
 | 接电机、注册 CAN 回调或使用 CAN FD | [CAN 路由](../Source/IO/CAN/README.md) · [电机型号与 C620](../Source/Devices/Motors/README.md) · [CAN FD 示例](../Examples/CANFD/README.md) · [外置 MCP2518FD](../Source/Devices/MCP2518FD/README.md) |
 | 使用双板 FDCAN Router 与远程 CAN 电机 | [启动映射、握手、READY 与协议合同](FDCANRouter.md)（输入桥接与微秒聚合仍待实现） |
-| 接入其他外部设备 | [超级电容](../Source/Devices/Supercapacitor/README.md) · [导航与视觉 CAN](../Source/Devices/NaviVision/README.md) · [TL42R](../Source/Devices/TL42R/README.md) |
+| 接入其他外部设备 | [OMX-BATV2 电池板](../Source/Devices/OMXBatV2/README.md) · [超级电容](../Source/Devices/Supercapacitor/README.md) · [导航与视觉 CAN](../Source/Devices/NaviVision/README.md) · [TL42R](../Source/Devices/TL42R/README.md) |
 | 访问 SPI/I²C 或读取板载传感器 | [SPI](../Source/IO/SPI/README.md) · [I²C](../Source/IO/I2C/README.md) · [传感器与时序](Sensors.md) · [采样 API](../Source/Devices/Sensors/README.md) |
 | 读取姿态、温控和校准状态 | [INS 接入](INS.md) · [IMU 算法](../Source/Devices/IMU/README.md) · [INS 服务](../Source/Services/INS/README.md) |
 | 计算 PID、滤波或功率约束 | [控制算法](../Source/Algorithms/Control/README.md) · [数学与滤波](../Source/Algorithms/Math/README.md) · [功率约束](../Source/Algorithms/Power/README.md) |
