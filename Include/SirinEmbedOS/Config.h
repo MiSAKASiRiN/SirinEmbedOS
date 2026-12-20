@@ -77,6 +77,17 @@
 /* CMSIS-RTOS2 osPriorityNormal; FreeRTOS priorities range from 0 to 55. */
 #define SRNOS_APP_PRIORITY 24U
 #endif
+#ifndef SRNOS_CAN_TASKS_DTCM
+#define SRNOS_CAN_TASKS_DTCM 0
+#endif
+#ifndef SRNOS_REFEREE_STATIC_D1
+#define SRNOS_REFEREE_STATIC_D1 0
+#endif
+#if (SRNOS_CAN_TASKS_DTCM != 0 && SRNOS_CAN_TASKS_DTCM != 1) || \
+    (SRNOS_REFEREE_STATIC_D1 != 0 && SRNOS_REFEREE_STATIC_D1 != 1)
+#error "Static CAN and referee storage options must be 0 or 1"
+#endif
+
 #ifndef SRNOS_HEAP_DTCM_BYTES
 #define SRNOS_HEAP_DTCM_BYTES (64U * 1024U)
 #endif

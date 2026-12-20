@@ -2,6 +2,8 @@
 
 通过公开 [Startup.h](../../Include/SirinEmbedOS/Kernel/Startup.h) / [Thread.h](../../Include/SirinEmbedOS/Kernel/Thread.h) 接入 SDK，根 CMake 默认构建此应用。实际代码见 [app_main.c](app_main.c)；完整生命周期说明见 [Kernel](../../Source/Kernel/README.md)。
 
+Minimal 使用默认堆配置，`SRNOS_CAN_TASKS_DTCM`、`SRNOS_REFEREE_STATIC_D1` 均为 0。父项目需要指定这两类资源的位置时，按[编译期资源预算](../../Docs/Config.md#编译期资源预算)设置共享配置头。
+
 ## 父项目如何建立线程
 
 若希望把一项固定任务的注册与实现放入自己的 `.c` 文件，见 [StartupTask](../StartupTask/README.md)。下面的 Minimal 演示需要管理句柄时如何在应用线程内创建任务。

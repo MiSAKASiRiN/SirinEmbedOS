@@ -7,6 +7,7 @@
 #include "Services/Blackbox/blackbox_internal.h"
 #include "kernel_internal.h"
 #include "startup_barrier.h"
+#include "SirinEmbedOS/Core/Memory/MemorySections.h"
 #include "SirinEmbedOS/Kernel/Startup.h"
 #include "SirinEmbedOS/Kernel/System.h"
 #include "SirinEmbedOS/Services/Services.h"
@@ -108,10 +109,30 @@ typedef struct {
     osPriority_t priority;
     bool wait_board;
 } system_thread_t;
-/* Fixed CAN/BMI/bus/indicator workers, native idle/timer and shared startup
- * overhead. Keep this conservative allowance until board measurements justify
- * a separate change; optional service reservations are owned by each service. */
+#define SRNOS_CAN_TASK_STACK_BYTES 4096u
+static const system_thread_t can_threads[] = {
+    {"SRNOS_CAN1_RX",SRNOS_NativeCANRxRouterWorker,(void *)1,SRNOS_CAN_TASK_STACK_BYTES,osPriorityRealtime,true},
+    {"SRNOS_CAN1_TX",SRNOS_NativeCANTxRouterWorker,(void *)1,SRNOS_CAN_TASK_STACK_BYTES,osPriorityRealtime,true},
+    {"SRNOS_CAN2_RX",SRNOS_NativeCANRxRouterWorker,(void *)2,SRNOS_CAN_TASK_STACK_BYTES,osPriorityRealtime,true},
+    {"SRNOS_CAN2_TX",SRNOS_NativeCANTxRouterWorker,(void *)2,SRNOS_CAN_TASK_STACK_BYTES,osPriorityRealtime,true},
+    {"SRNOS_CAN3_RX",SRNOS_NativeCANRxRouterWorker,(void *)3,SRNOS_CAN_TASK_STACK_BYTES,osPriorityRealtime,true},
+    {"SRNOS_CAN3_TX",SRNOS_NativeCANTxRouterWorker,(void *)3,SRNOS_CAN_TASK_STACK_BYTES,osPriorityRealtime,true},
+    {"SRNOS_CAN4",SRNOS_ExternalCANWorker,NULL,SRNOS_CAN_TASK_STACK_BYTES,osPriorityHigh7,false},
+};
+#if SRNOS_CAN_TASKS_DTCM
+#if !SRNOS_MEM_SECTIONS_ENABLED
+#error "Static CAN tasks require DTCM sections"
+#endif
+static struct {
+    _Alignas(8) StackType_t stack[SRNOS_CAN_TASK_STACK_BYTES / sizeof(StackType_t)];
+    StaticTask_t tcb;
+} can_storage[sizeof(can_threads)/sizeof(can_threads[0])] SRNOS_DTCM_BSS;
+/* CAN storage is already reserved outside heap_5. */
+_Static_assert(sizeof(can_storage) < 48u * 1024u, "review fixed kernel budget");
+#define SRNOS_KERNEL_FIXED_HEAP_RESERVE_BYTES (48u * 1024u - sizeof(can_storage))
+#else
 #define SRNOS_KERNEL_FIXED_HEAP_RESERVE_BYTES (60u * 1024u)
+#endif
 #define SRNOS_KERNEL_THREAD_OVERHEAD_BYTES 512u
 #define SRNOS_KERNEL_INS_STACK_BYTES 3072u
 #define SRNOS_KERNEL_SENSOR_STACK_BYTES 2048u
@@ -128,13 +149,6 @@ uint64_t SRNOS_KernelStartupHeapBudget(const SRNOS_SystemConfig *config)
     return bytes;
 }
 static const system_thread_t system_threads[] = {
-    {"SRNOS_CAN1_RX",SRNOS_NativeCANRxRouterWorker,(void *)1,4096,osPriorityRealtime,true},
-    {"SRNOS_CAN1_TX",SRNOS_NativeCANTxRouterWorker,(void *)1,4096,osPriorityRealtime,true},
-    {"SRNOS_CAN2_RX",SRNOS_NativeCANRxRouterWorker,(void *)2,4096,osPriorityRealtime,true},
-    {"SRNOS_CAN2_TX",SRNOS_NativeCANTxRouterWorker,(void *)2,4096,osPriorityRealtime,true},
-    {"SRNOS_CAN3_RX",SRNOS_NativeCANRxRouterWorker,(void *)3,4096,osPriorityRealtime,true},
-    {"SRNOS_CAN3_TX",SRNOS_NativeCANTxRouterWorker,(void *)3,4096,osPriorityRealtime,true},
-    {"SRNOS_CAN4",SRNOS_ExternalCANWorker,NULL,4096,osPriorityHigh7,false},
     {"SRNOS_BMI",SRNOS_BMIWorker,NULL,2048,osPriorityRealtime,false},
     {"SRNOS_INS",SRNOS_INSWorker,NULL,SRNOS_KERNEL_INS_STACK_BYTES,osPriorityRealtime,false},
     {"SRNOS_Indic",SRNOS_IndicatorsWorker,NULL,1024,osPriorityLow,false},
@@ -228,6 +242,17 @@ void SRNOS_KernelStart(void)
     /* P0: native CAN and IMU/INS Realtime (48). P1: CAN4 and UART High7
      * (47). Shared SPI stays Realtime1 (49) to complete either class, with
      * IMU-first bounded arbitration. I2C remains High6 (46). */
+    for (size_t i=0; i<sizeof(can_threads)/sizeof(can_threads[0]); ++i) {
+        const system_thread_t *t=&can_threads[i];
+        const osThreadAttr_t attr = {
+            .name=t->name, .stack_size=t->stack, .priority=t->priority,
+#if SRNOS_CAN_TASKS_DTCM
+            .stack_mem=can_storage[i].stack,
+            .cb_mem=&can_storage[i].tcb, .cb_size=sizeof(can_storage[i].tcb),
+#endif
+        };
+        configASSERT(SRNOS_KernelThreadNew(system_thread_entry, (void *)t, &attr) != NULL);
+    }
     for (size_t i=0; i<sizeof(system_threads)/sizeof(system_threads[0]); ++i) {
         const system_thread_t *t=&system_threads[i];
         make_thread(t->name, system_thread_entry, (void *)t, t->stack, t->priority);

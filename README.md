@@ -76,6 +76,8 @@ SDK 持有板级 `main()` 和调度器。父项目只需包含 `SirinEmbedOS/` �
 
 应用任务名为 1～15 字节，保留 `SRNOS_` 前缀给系统使用；应用优先级为 1～39，栈按字节配置。动态创建成功后可通过 GetInfo 查询初始化结果。管理者负责 RequestStop、Join、Delete，Delete 成功后才回收任务参数。设备就绪、有效数据及资源余量分别读取相应状态。[Kernel](Source/Kernel/README.md) · [任务和内存](QuickStart.md#检查任务和内存)
 
+父项目可通过 `SRNOS_CAN_TASKS_DTCM` 和 `SRNOS_REFEREE_STATIC_D1` 分别指定 CAN 线程和裁判服务的静态存储。两项默认关闭，启用时需同时规划静态段与堆大小。见[编译期资源预算](Docs/Config.md#编译期资源预算)。
+
 ## 开发与分发
 
 SirinEmbedOS 自有代码采用 [Mozilla Public License 2.0](LICENSE)，允许商业使用。对外分发固件时，应告知接收者如何取得其中 MPL 文件对应版本的源码。第三方组件、生成模板及其派生文件的适用范围见[第三方许可说明](THIRD_PARTY_NOTICES.md)。

@@ -2,7 +2,9 @@
 
 公开入口为 `SirinEmbedOS/Services/Referee/referee.h`；`UI/` 提供编码，`Transmitter/RefereeTransmitter.h` 提供发送。父项目在启动配置声明 Serial 通道和 `referee_port`，使用 [PrototypeBindings](../../../Examples/PrototypeBindings/README.md) 的配置方式；SDK 负责绑定、初始化与接收 worker，应用不重复操作 UART 或调用 Feed/Poll。
 
-裁判通道要求 115200/8N1，并同时启用 RX/TX；系统配置预检和 `SRNOS_RefereeBindChannel` 共用校验。worker 使用 3072 B 栈，模块启动预算为 4 KiB，栈与预算常量一起维护。
+裁判通道要求 115200/8N1，并同时启用 RX/TX；系统配置预检和 `SRNOS_RefereeBindChannel` 共用校验。worker 使用 3072 B 栈，默认模块启动预算为 4 KiB，Serial 单独计入一个通道的预算。
+
+共享配置头设置 `SRNOS_REFEREE_STATIC_D1=1` 时，线程栈及控制块占用 3184 B 静态 D1，绑定通道的 TX 队列和互斥锁占用 2216 B 静态 D1。两项从动态启动预算中移除，UART DMA 缓冲仍在 D2。此选项不会选择端口或自动启用协议。
 
 ## 读取示例
 
