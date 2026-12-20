@@ -1,4 +1,7 @@
 #include "SirinEmbedOS/Config.h"
+#if SRNOS_REFEREE_STATIC_D1
+#include "SirinEmbedOS/Kernel/System.h"
+#endif
 #include "thread_internal.h"
 #include "serial_internal.h"
 #include "cmsis_os2.h"
@@ -280,11 +283,31 @@ SRNOS_SerialStatus SRNOS_SerialStart(void) {
  if(started)return SRNOS_SERIAL_FROZEN;
  if(!frozen||osKernelGetState()!=osKernelReady)return SRNOS_SERIAL_STATE;
  for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++)if(channels[i].configured&&!channels[i].owner)return SRNOS_SERIAL_STATE;
+#if SRNOS_REFEREE_STATIC_D1
+ const SRNOS_SystemConfig *system=SRNOS_SystemGetConfig();
+ if(!system)return SRNOS_SERIAL_STATE;
+ static StaticSemaphore_t referee_gate;
+ static StaticQueue_t referee_queue;
+ static SRNOS_SerialPacket referee_packets[SRNOS_SERIAL_TX_DEPTH];
+#endif
  started=true; bool any=false;
  const osMutexAttr_t mutex={.name="SRNOS_Serial",.attr_bits=osMutexRecursive|osMutexPrioInherit};
  for(size_t i=0;i<SRNOS_SERIAL_CHANNEL_COUNT;i++) {
   SRNOS_SerialChannel *c=&channels[i];if(!c->configured)continue;any=true;
-  c->gate=osMutexNew(&mutex);c->tx_queue=osMessageQueueNew(SRNOS_SERIAL_TX_DEPTH,sizeof(SRNOS_SerialPacket),NULL);
+  osMutexAttr_t gate_attr=mutex;
+  osMessageQueueAttr_t tx_queue_attr={0};
+#if SRNOS_REFEREE_STATIC_D1
+  if(c->config.port==system->referee_port) {
+   gate_attr.cb_mem=&referee_gate;
+   gate_attr.cb_size=sizeof(referee_gate);
+   tx_queue_attr.cb_mem=&referee_queue;
+   tx_queue_attr.cb_size=sizeof(referee_queue);
+   tx_queue_attr.mq_mem=referee_packets;
+   tx_queue_attr.mq_size=sizeof(referee_packets);
+  }
+#endif
+  c->gate=osMutexNew(&gate_attr);
+  c->tx_queue=osMessageQueueNew(SRNOS_SERIAL_TX_DEPTH,sizeof(SRNOS_SerialPacket),&tx_queue_attr);
   const osSemaphoreAttr_t rx_attr={.cb_mem=&c->rx_event_storage,.cb_size=sizeof(c->rx_event_storage)};
   const osSemaphoreAttr_t tx_attr={.cb_mem=&c->tx_event_storage,.cb_size=sizeof(c->tx_event_storage)};
   c->rx_event=osSemaphoreNew(1,0,&rx_attr);c->tx_event=osSemaphoreNew(1,0,&tx_attr);

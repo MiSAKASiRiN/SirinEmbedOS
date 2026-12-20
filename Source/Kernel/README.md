@@ -184,7 +184,11 @@ SRNOS_Result send_value(uint32_t value) {
 
 KernelGetResources 报告池容量、当前/峰值、池分配失败及对象创建资源失败次数、父项目线程数以及 heap_5 空闲/最低空闲；池中空闲并不等于可满足任意连续分配。SDK 静态登记表和可选循环统计累加器在调度前各分配一次，保守预算各 8 KiB；32 KiB 父项目池另计。SirinLink 在双 CDC 模式预留 9 KiB，共享 ECM 模式预留 11 KiB，含 HostComm 3/5 KiB、HostCmd 2 KiB 及队列/TCB/TLS。SystemHeapBudget 包含这些预留和原有服务栈/队列/TCB/TLS，不代表运行期实测余量。其他业务分配仍应单独预留。
 
-`SRNOS_SystemHeapBudget(config)` 汇总各能力在资源定义旁维护的预算，固定启动装配保留 60 KiB 基础余量。Logging 按消息池、队列、线程栈和明确的控制块/分配余量计算，且不低于 16 KiB；RS485 同样保留其最低预留。普通 FD 通道另按实际启用数量计入发送存储，被专用 RouterLink 占用的通道跳过这块 heap 分配；RouterLink 静态队列及远程 context 需另查 map。预算精确化可能使超额组合更早返回 `SRNOS_SYSTEM_RESOURCE`，不会自动扩大 heap 或压缩服务容量。
+`SRNOS_SystemHeapBudget(config)` 汇总各能力在资源定义旁维护的预算，固定启动装配默认按 60 KiB 计入。共享配置头设置 `SRNOS_CAN_TASKS_DTCM=1` 时，七个 CAN 线程的栈和控制块使用静态 DTCM，固定项改按 `48 KiB - sizeof(can_storage)` 计入。当前每线程 4,096 B 栈和 112 B 控制块，静态共 29,456 B，固定项剩 19,696 B 预算。应用入口、INS、传感器及总线完成对象仍单独计入。固定项是启动容量检查的估算值，运行中只按真实分配扣减可用堆。
+
+设置 `SRNOS_REFEREE_STATIC_D1=1` 时，绑定裁判的端口使用静态队列和锁，扣除一个通道预算，裁判线程使用静态栈和控制块。共享 Serial 线程按原规则计入。两个开关独立，配置及链接检查见[编译期资源预算](../../Docs/Config.md#编译期资源预算)。
+
+Logging 按消息池、队列、线程栈和明确的控制块/分配余量计算，且不低于 16 KiB；RS485 同样保留其最低预留。普通 FD 通道另按实际启用数量计入发送存储，被专用 RouterLink 占用的通道跳过这块 heap 分配；RouterLink 静态队列及远程 context 需另查 map。预算精确化可能使超额组合更早返回 `SRNOS_SYSTEM_RESOURCE`，不会自动扩大 heap 或压缩服务容量。
 
 该查询还包含当前已注册的 Input/Message 资源，注册前的估计不完整。SDK 在配置回调之后预检，并在绑定、注册完成后再次校验才冻结。静态 BSS、ITCM 与 DMA 区仍需独立检查 map；预算通过不等于当前空闲 heap 或板端可用性。
 

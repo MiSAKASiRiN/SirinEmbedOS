@@ -50,9 +50,9 @@ extern "C" void SRNOS_RefereeTask(void *argument)
       memcpy((void *)&SRNOS_DebugRefereeRobotStateDbg, &snap.robot_state, sizeof(SRNOS_DebugRefereeRobotStateDbg));
       SRNOS_DebugRefereeLastRxMsDbg = snap.last_rx_ms;
       SRNOS_DebugRefereeOnlineDbg = SRNOS_RefereeIsOnline(SRNOS_REFEREE_ONLINE_TIMEOUT_MS) ? 1u : 0u;
-      SRNOS_RefereeGimbalOn  = (snap.robot_state.power_management_gimbal_output & (1u << 0)) != 0;
-      SRNOS_RefereeChassisOn = (snap.robot_state.power_management_chassis_output & (1u << 1)) != 0;
-      SRNOS_RefereeShooterOn = (snap.robot_state.power_management_shooter_output & (1u << 2)) != 0;
+      SRNOS_RefereeGimbalOn  = snap.robot_state.power_management_gimbal_output != 0;
+      SRNOS_RefereeChassisOn = snap.robot_state.power_management_chassis_output != 0;
+      SRNOS_RefereeShooterOn = snap.robot_state.power_management_shooter_output != 0;
 
       taskENTER_CRITICAL();
       __atomic_fetch_add(&SRNOS_DebugRefereeDebugWatchSeq, 1u, __ATOMIC_ACQ_REL);

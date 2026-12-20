@@ -89,6 +89,10 @@ uint32_t SRNOS_SystemHeapBudget(const SRNOS_SystemConfig *c)
     }
 #endif
     bytes += SRNOS_SerialHeapBudget(serial_count);
+#if SRNOS_REFEREE_STATIC_D1
+    if (c->referee_port != SRNOS_SERIAL_NONE && serial_count)
+        bytes -= SRNOS_SERIAL_CHANNEL_HEAP_RESERVE_BYTES;
+#endif
     bytes += SRNOS_RemoteControlHeapBudget(input_worker);
     bytes += SRNOS_RefereeHeapBudget(c->referee_port != SRNOS_SERIAL_NONE);
     bool rs485_configured = false;

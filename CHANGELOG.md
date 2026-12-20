@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-20
+
+- [编译期配置](Docs/Config.md#编译期资源预算)可分别固定 CAN 线程到 DTCM、裁判线程与绑定串口的发送队列和锁到 D1。两个开关默认关闭。修正裁判供电位读取。Minimal 与启用两项的父项目均通过 Debug 和 Release 构建，板端验证限于启动与失能状态，裁判协议只完成离线回放。
+
 ## Unreleased — 2026-12-19
 
 - [达妙电机](Source/Devices/Motors/README.md) 增加停发周期控制并可选请求一次失能的接口，保留现有对象布局和反馈处理。
