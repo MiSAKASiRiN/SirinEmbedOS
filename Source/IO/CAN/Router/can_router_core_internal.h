@@ -36,6 +36,17 @@ int SRNOS_CANRouterCoreAttachAdapter(SRNOS_CANChannel ch, void *obj, const SRNOS
                                      uint32_t period_ms, SRNOS_CANRouterPollMode mode);
 bool SRNOS_CANRouterCoreConfigurationCompatible(SRNOS_CANChannel ch, const SRNOS_CANControllerConfig *config);
 bool SRNOS_CANRouterCoreHasRegistrations(SRNOS_CANChannel ch);
+#if SRNOS_CAN_DEBUG
+/* One scoped, non-consuming observer. Caller owns the descriptor until End.
+ * Callback runs under the router critical section: bounded copy only. */
+typedef struct {
+    SRNOS_CANChannel channel;
+    void (*receive)(void *user, const SRNOS_CANFrame *frame, uint32_t now_ms);
+    void *user;
+} SRNOS_CANDebugTap;
+int SRNOS_CANRouterCoreBeginDebugTap(const SRNOS_CANDebugTap *tap);
+void SRNOS_CANRouterCoreEndDebugTap(const SRNOS_CANDebugTap *tap);
+#endif
 /* Startup-only: callbacks see stack copies, and must not retain the pointer. */
 typedef bool (*SRNOS_CANRouterDescriptorVisitor)(SRNOS_CANChannel channel,
                                                uint8_t adapter_index,

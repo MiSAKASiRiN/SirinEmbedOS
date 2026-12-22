@@ -84,6 +84,48 @@ int register_joint() {
 
 后续周期通过 `const auto reply = joint.positionReply();` 取得快照。等待时 `reply.reg` 为 `DMPositionRegister::None`，收到匹配的首个有限值后包含寄存器、`position_rad` 和收帧时刻 `rx_ms`。应用使用 `SRNOS_TimeMs()` 检查时效，自行处理超时和重试。协议没有事务号，同一轴的同一寄存器应隔开查询。识别到的参数应答不刷新普通反馈、在线状态或连续角。寄存器的零位、回绕和断电保持能力取决于驱动器，SDK 不自动修改圈数。
 
+### 达妙单次调试
+
+[调试接口](../../../Include/SirinEmbedOS/Devices/Motors/DM/DMDebug.hpp) 随 `DM.hpp` 提供，命名空间为 `SRNOS::Devices::DMDebug`。仅 Debug 构建提供。使用已有本地 Classic CAN 路由和一次性发送队列，无需注册电机或填写反馈 SID。不会创建线程、分配堆内存或安排后台扫描。不要从 ISR、系统服务、启动配置、CAN 回调、控制循环或暂停的调试器中调用。请在调度器运行时，从托管应用任务发起，调用期间只有该任务等待。
+
+下面的 C++17 片段可放入父工程的调试任务文件。把下方 `probe` 设为 `SRNOS_TASK_ONCE` 的 step 回调。结果由调用方持有，可在任务结束后查看。不要将回调注册为周期任务。
+
+```cpp
+#include <SirinEmbedOS/Devices/Motors/DM/DM.hpp>
+#if SRNOS_CAN_DEBUG
+namespace DM = SRNOS::Devices::DMDebug;
+static DM::ScanEntry found[16];
+static SRNOS_Result result;
+
+static SRNOS_StepResult probe(void *, const SRNOS_ThreadWake *) {
+    result = DM::scan(SRNOS_CAN_CH_NTFDCAN3, 1, 16, found, 16);
+    return SRNOS_STEP_STOP;
+}
+#endif
+```
+
+- `scan(ch, first, last, out, capacity, rounds, wait_ms)` 按闭区间扫描，ID 范围 0～0x7FF，容量按条目计。默认三轮，每轮对每个 ID 读取 `ESC_ID`（`0x33`、RID 8）并主动请求状态（`0xCC`），每次等待 40 ms。16 个 ID 的名义等待时间为 3.84 s。示例结果区占用 2240 B，建议静态分配。调试调用之间全局互斥。
+- `SRNOS_OK` 表示扫描已完成。逐项查看 `found[id-first]` 的 `completed_rounds`、`confirmed()`、`identity` 和 `status`。用完整的 11 位请求 ID 和寄存器回读值确认身份。状态帧只有低四位 ID，单凭状态帧无法区分 0 和 16。已确认时只接收匹配反馈 SID 的状态；未确认时状态仅供排查，可能来自其他设备。
+- 每种查询保留单次窗口内回包最多的一组，最多四帧，超过时 `overflow` 置位。每帧保留 `sid`、`dlc`、`data` 和 `rx_ms`。`multipleReplies()` 表示一次查询收到多帧，周期上报也可能产生多帧。可再单次读取 `MotorPosition`、`ControlMode` 等寄存器交叉检查。没有回包无法排除地址冲突或总线错误。
+- 已知 ID 可调用 `pollStatus(ch, id, replies)`，需要限定 SID 时再传等待毫秒数和 SID。读取单个寄存器使用 `readParameter(ch, id, reg, replies)`，传入 `DM::Replies replies{}`。成功后对 `replies.frames[0..count)` 调用 `getUInt(value)` 或 `getFloat(value)`，类型不符返回 false。原有异步 `requestPositionRead` 仍可用，同一电机的读参请求需串行执行。
+
+**写入前先隔离目标电机、停发控制并确认失能。** 重复 ID 的驱动器可能同时执行写入。调试接口不判断物理隔离，不主动失能、使能或清除业务指令。所有命令均发送到标准 SID `0x7FF`，请先排除同总线命令冲突。
+
+| 操作 | 一次调用的参数 | 含义 |
+| --- | --- | --- |
+| 修改地址 | `writeUInt(ch, id, Register::MotorId, new_id, replies)` | RID 8，电机 ID。反馈 SID 使用 `FeedbackId`，RID 7 |
+| 修改控制模式 | `writeUInt(ch, id, Register::ControlMode, value, replies)` | RID 10，线值 1～4 对应 MIT、位置速度、速度、力位，不能直接转换零起始的 `DMMode` |
+| 修改映射量程 | `writeFloat(ch, id, Register::PMax, radians, replies)` | `PMax`、`VMax`、`TMax` 为 RID 21～23，分别按 rad、rad/s、N·m 传入正有限值 |
+| 保存全部参数 | `saveToFlash(ch, id, format, replies)` | 显式选择格式，默认等待 100 ms。保存对象为电机驱动器，不操作主控 EEPROM |
+
+寄存器名称和类型见公共头及[寄存器表](https://damiao-motor.jia-xie.com/concept/registers/)。参数按小端编码。写入检查可写寄存器、类型和范围，反馈须匹配 ID、写命令 `0x55`、RID 和全部四字节写入值。改 ID 允许驱动器按旧地址或新地址应答。写完先回读，确认当前有效地址后再决定是否保存。修改 ID、模式、CAN 波特率或量程不会更新本地已注册对象或控制器配置；使用新配置前须同步调整应用。
+
+保存格式依驱动固件选择。[达妙 Python SDK](https://github.com/dmBots/motor-sdk/blob/main/Python%E4%BE%8B%E7%A8%8B/u2can/DM_CAN.py#L2411-L2432) 对应 `FlashFormat::SdkAA00`（8 字节，ID 后为 `AA 00` 和四个零）；[部分型号手册](https://doc.switch-science.com/media/files/5e033168-99f1-4d2d-b758-e03192a1f071.pdf#page=9) 列出 `FlashFormat::ManualAA01`（4 字节，ID 后为 `AA 01`）。不会自动切换格式、保存或重发写指令。匹配应答不保证掉电保持，保存后应重新上电并回读验证。
+
+两种保存请求都按目标 ID 和 `AA 01` 判断成功应答，可接收 4 字节或 8 字节回包。`AA 00` 回显不计为成功。
+
+单次操作返回 `SRNOS_OK` 表示窗口内收到匹配回包，`SRNOS_TIMEOUT` 表示未收到。参数或通道不合适返回 `SRNOS_INVALID`，上下文不合适返回 `SRNOS_CONTEXT`，并发调试返回 `SRNOS_BUSY`，发送队列拒绝返回 `SRNOS_RESOURCE`，任务停止返回 `SRNOS_STOP_REQUESTED`。超时或中止无法撤回已提交的命令。协议没有事务号，软件等待窗口从提交前开始，发送队列 TTL 最长 10 ms。连续重复请求可能收到迟到的回包。
+
 ## C620 接入示例
 
 以下片段在配置阶段注册到 CAN1，每 2 ms 输出一次当前命令，初始命令为零。必须检查注册结果；CAN1 应配置为 Classic，同组电机的发送由 Router 合并。

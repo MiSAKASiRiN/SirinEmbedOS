@@ -1,6 +1,7 @@
 #include "SirinEmbedOS/Devices/Motors/DM/DM.hpp"
 #include "SirinEmbedOS/Core/Endian.hpp"
 #include "../../state_guard.hpp"
+#include "dm_protocol.hpp"
 #include "IO/CAN/Router/can_router_core_internal.h"
 #include <algorithm>
 #include <cmath>
@@ -10,7 +11,7 @@ namespace SRNOS::Devices {
 namespace {
 constexpr uint8_t enable_code = 0xFC;
 constexpr uint8_t disable_code = 0xFD;
-constexpr uint8_t read_code = 0x33;
+namespace Protocol = Detail::DMProtocol;
 
 bool positive(float value) {
     return std::isfinite(value) && value > 0;
@@ -261,12 +262,7 @@ bool DMMotor::requestPositionRead(DMPositionRegister reg) {
     SRNOS_CANChannelInfo info{};
     if (!channel_ || (reg != DMPositionRegister::Motor && reg != DMPositionRegister::Output) ||
         !SRNOS_CANChannelGetInfo(channel_, &info) || info.location != SRNOS_CAN_CHANNEL_LOCAL) return false;
-    SRNOS_CANFrame frame{};
-    frame.id = 0x7ff;
-    frame.dlc = 8;
-    (void)Endian::storeLE16(frame.data, 0, config_.can_id);
-    frame.data[2] = read_code;
-    frame.data[3] = static_cast<uint8_t>(reg);
+    const auto frame = Protocol::request(config_.can_id, Protocol::read, static_cast<uint8_t>(reg));
     {
         Detail::StateGuard guard;
         pending_read_ = reg;
@@ -288,14 +284,10 @@ void DMMotor::receive(const SRNOS_CANFrame& frame, uint32_t now_ms) {
     if (frame.flags || frame.dlc != 8 || frame.id != config_.feedback_sid ||
         (frame.data[0] & 0x0f) != (config_.can_id & 0x0f)) return;
     const auto& data = frame.data;
-    // Parameter replies share the status SID. A normal position LSB can also
-    // be 0x33, so check the ID range and documented register groups as well.
-    const bool known_rid = data[3] <= 0x24 || (data[3] >= 0x32 && data[3] <= 0x37) ||
-                           data[3] == 0x50 || data[3] == 0x51;
-    if (data[1] <= 0x07 && known_rid && (data[2] == read_code || data[2] == 0x55 || data[2] == 0xaa)) {
+    if (Protocol::parameterReply(frame)) {
         uint16_t id{};
         (void)Endian::loadLE16(data, 0, id);
-        if (data[2] != read_code || id != config_.can_id) return;
+        if (data[2] != Protocol::read || id != config_.can_id) return;
         const auto reg = static_cast<DMPositionRegister>(data[3]);
         if (reg != DMPositionRegister::Motor && reg != DMPositionRegister::Output) return;
         uint32_t bits{};

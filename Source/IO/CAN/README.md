@@ -1,5 +1,7 @@
 # CAN 通路
 
+Debug 下，[达妙单次调试](../../Devices/Motors/README.md#达妙单次调试)可在一次调用期间观察指定本地 Classic 通道的全部反馈 SID。全系统同时只允许一个调试调用。内部接收回调在短临界区中匹配和复制帧，退出调用前同步解除观察，不修改冻结路由表、硬件过滤器或普通分发计数。`rx_no_subscriber` 仍只反映常规订阅的匹配结果。未调用时仅保留一个空指针和接收路径的空值检查；非 Debug 构建移除该路径。
+
 Native/External 管理硬件收发，Router 管理 Classic 路由与 adapter，FD 管理独立的 FD 原始订阅与 one-shot 队列，RouterLink 管理专用板间 FD 的启动映射、握手和远程业务；三个 FDCAN handle、MCP 的 SPI/CS/INT 绑定与 GPIO EXTI 接线在 Board/Support/IO/can_board.cpp。硬件配置类型独立于 router context，MCP SPI 默认绑定共享同一配置。固定表之外无默认设备，显式 Attach 合同保持。
 
 ## 逻辑通道与板间链路声明

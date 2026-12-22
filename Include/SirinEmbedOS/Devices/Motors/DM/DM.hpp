@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include "SirinEmbedOS/IO/CAN/Router/CAN.h"
+#include "DMDebug.hpp"
 
 namespace SRNOS::Devices {
 

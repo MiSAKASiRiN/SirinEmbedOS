@@ -44,6 +44,8 @@ if(_sirinos_router_link_role LESS 0)
 endif()
 add_library(sirinos_config INTERFACE)
 target_compile_definitions(sirinos_config INTERFACE SRNOS_CAN_ROUTER_LINK_ROLE=${_sirinos_router_link_role})
+# Board DEBUG is private. Keep one-shot CAN diagnostics consistent in app and SDK.
+target_compile_definitions(sirinos_config INTERFACE SRNOS_CAN_DEBUG=$<CONFIG:Debug>)
 target_include_directories(sirinos_config INTERFACE
         "${CMAKE_CURRENT_SOURCE_DIR}/Include")
 if(SIRINEMBEDOS_CONFIG_HEADER)

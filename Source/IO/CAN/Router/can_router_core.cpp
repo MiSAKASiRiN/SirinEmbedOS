@@ -245,6 +245,37 @@ static SRNOS_CANRouterCtx *ctx_of(SRNOS_CANChannel ch, bool create)
 #endif
 }
 
+#if SRNOS_CAN_DEBUG
+/* Debug reads must work with an unknown SID, including SID zero. Keep the
+ * frozen route table immutable. End synchronizes with any callback in flight. */
+static const SRNOS_CANDebugTap *s_debug_tap;
+
+extern "C" int SRNOS_CANRouterCoreBeginDebugTap(const SRNOS_CANDebugTap *tap)
+{
+    if (!tap || !tap->receive || !tap->user || tap->channel < 1u ||
+        tap->channel > SRNOS_CAN_CONTROLLER_COUNT) return -1;
+    if (!s_configuration_frozen) return SRNOS_CAN_NOT_READY;
+    const int access = SRNOS_CANChannelCheckClassic(tap->channel, false);
+    if (access) return access;
+#if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_ROUTER
+    if (SRNOS_CANRouterLinkOwnsDownstream(tap->channel)) return SRNOS_CAN_RESERVED;
+#endif
+    enter_critical();
+    const bool busy = __atomic_load_n(&s_debug_tap, __ATOMIC_RELAXED) != nullptr;
+    if (!busy) __atomic_store_n(&s_debug_tap, tap, __ATOMIC_RELEASE);
+    exit_critical();
+    return busy ? -2 : 0;
+}
+
+extern "C" void SRNOS_CANRouterCoreEndDebugTap(const SRNOS_CANDebugTap *tap)
+{
+    enter_critical();
+    if (__atomic_load_n(&s_debug_tap, __ATOMIC_RELAXED) == tap)
+        __atomic_store_n(&s_debug_tap, nullptr, __ATOMIC_RELEASE);
+    exit_critical();
+}
+#endif
+
 extern "C" bool SRNOS_CANRouterCoreHasRegistrations(SRNOS_CANChannel ch)
 {
     const auto *ctx = ctx_of(ch);
@@ -760,6 +791,14 @@ extern "C" void SRNOS_CANRouterCoreOnRxFrame(SRNOS_CANChannel ch,
         ctx->stats.rx_dropped++;
         return;
     }
+#if SRNOS_CAN_DEBUG
+    if (__atomic_load_n(&s_debug_tap, __ATOMIC_ACQUIRE)) {
+        enter_critical();
+        const auto *tap = __atomic_load_n(&s_debug_tap, __ATOMIC_ACQUIRE);
+        if (tap && tap->channel == ch) tap->receive(tap->user, &copy, now_ms);
+        exit_critical();
+    }
+#endif
     SRNOS_CANRxFilter key = {};
     key.id = copy.id;
     key.flags = (uint8_t)(copy.flags & SRNOS_CAN_FRAME_FLAG_EXT);

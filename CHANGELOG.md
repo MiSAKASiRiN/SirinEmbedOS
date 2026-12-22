@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-22
+
+- 新增 [DM 单次调试](Source/Devices/Motors/README.md#达妙单次调试)。本地 Classic CAN 支持未知反馈 SID 的扫描、状态查询、参数读写与显式保存。CMake 将 `SRNOS_CAN_DEBUG` 同步给应用和 SDK，非 Debug 构建不含调试路径。主机与 ARM 离线回放通过，未连接实车，未验证驱动器写入和掉电保持。
+
 ## Unreleased — 2026-12-21
 
 - 增加可选 [ECM 与有线消息分流](Source/Services/Network/README.md#ecm-与有线消息分流)。网络配置结构增加字段，使用方应整体重编译。Minimal 三种 CAN 角色和应用四种构建通过，双口功能完成离线回放，待板端验证。

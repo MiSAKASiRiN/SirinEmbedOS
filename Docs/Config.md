@@ -1,5 +1,7 @@
 # 初始化配置
 
+CMake 通过 `sirinos_config` 向 SDK 和应用统一传递 `SRNOS_CAN_DEBUG`。仅 Debug 构建取值为 1，其余配置为 0。应用以 `#if SRNOS_CAN_DEBUG` 包围[达妙单次调试](../Source/Devices/Motors/README.md#达妙单次调试)调用，不在应用配置头重定义此标志。
+
 父项目在一处实现 `SRNOS_ApplicationConfigure(SRNOS_SystemConfig *config)`。进入回调时，SDK 已经填入本板默认配置。应用只覆盖自己使用的字段：电机接哪一路 CAN、各 UART 接什么设备、启用哪些协议、注册哪些业务任务。固定板卡的 HAL、DMA、IRQ 和 RTOS 初始化由 SDK 完成。父项目构建模板见 [QuickStart](../QuickStart.md#创建父项目)。
 
 父项目可在 SDK 配置头设置 `SRNOS_MONITOR_ADC_PERIOD_MS` 为 1000（默认）、10 或 1。选用 1 ms 会提高监测线程优先级。采样、读取及运行统计的时序见[系统监测](../Source/Services/SystemMonitor/README.md)。
