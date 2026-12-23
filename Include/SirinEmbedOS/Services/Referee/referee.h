@@ -350,8 +350,7 @@ typedef struct {
   } data;
 } SRNOS_RefereeEvent;
 
-// Debug-visible raw snapshot & parse stats (for Ozone / diagnostics).
-extern volatile SRNOS_RefereeSnapshot SRNOS_DebugRefereeSnapshotRawDbg;
+// Parser statistics for diagnostics. Raw state is private to the receiver.
 extern volatile uint32_t SRNOS_DebugRefereeRawLastRxMsDbg;
 extern volatile uint16_t SRNOS_DebugRefereeLastCmdIdDbg;
 extern volatile uint16_t SRNOS_DebugRefereeLastPayloadLenDbg;
@@ -366,15 +365,60 @@ bool SRNOS_RefereeInit(void);
 bool SRNOS_RefereeReceiverReady(void);
 void SRNOS_RefereePoll(void);
 
+// Task only. Online uses the configured 0x0201 timeout, ignoring timeout_ms.
+// MessageValid additionally checks the requested command without copying it.
 bool SRNOS_RefereeIsOnline(uint32_t timeout_ms);
+bool SRNOS_RefereeMessageValid(SRNOS_RefereeCmdId cmd_id);
 uint32_t SRNOS_RefereeGetOverflowCnt(void);
 uint32_t SRNOS_RefereeGetLastRxTickMs(void);
 
 /* Feed is single-writer/task-only; do not call concurrently with the receiver worker. */
 void SRNOS_RefereeFeed(const uint8_t *data,size_t size,uint32_t timestamp_ms);
+
+// Task-only reads. Each call copies just one message from the shared store.
+// False on null output, offline (0x0201) or missing/expired message.
+// On failure a non-null output is zeroed. Multiple readers need no registration.
+bool SRNOS_RefereeReadGameStatus(SRNOS_RefereeGameStatus *out);
+bool SRNOS_RefereeReadGameResult(SRNOS_RefereeGameResult *out);
+bool SRNOS_RefereeReadGameRobotHp(SRNOS_RefereeGameRobotHp *out);
+bool SRNOS_RefereeReadEventData(SRNOS_RefereeEventData *out);
+bool SRNOS_RefereeReadRefereeWarning(SRNOS_RefereeRefereeWarning *out);
+bool SRNOS_RefereeReadDartInfo(SRNOS_RefereeDartInfo *out);
+bool SRNOS_RefereeReadRobotState(SRNOS_RefereeRobotState *out);
+bool SRNOS_RefereeReadPowerHeatData(SRNOS_RefereePowerHeatData *out);
+bool SRNOS_RefereeReadRobotPos(SRNOS_RefereeRobotPos *out);
+bool SRNOS_RefereeReadBuff(SRNOS_RefereeBuff *out);
+bool SRNOS_RefereeReadRobotHurt(SRNOS_RefereeRobotHurt *out);
+bool SRNOS_RefereeReadShootData(SRNOS_RefereeShootData *out);
+bool SRNOS_RefereeReadBulletRemaining(SRNOS_RefereeBulletRemaining *out);
+bool SRNOS_RefereeReadRfidStatus(SRNOS_RefereeRfidStatus *out);
+bool SRNOS_RefereeReadDartClientCmd(SRNOS_RefereeDartClientCmd *out);
+bool SRNOS_RefereeReadGroundRobotPosition(SRNOS_RefereeGroundRobotPosition *out);
+bool SRNOS_RefereeReadRadarMarkData(SRNOS_RefereeRadarMarkData *out);
+bool SRNOS_RefereeReadSentryInfo(SRNOS_RefereeSentryInfo *out);
+bool SRNOS_RefereeReadRadarInfo(SRNOS_RefereeRadarInfo *out);
+bool SRNOS_RefereeReadInteractiveData(SRNOS_RefereeInteractiveData *out);
+bool SRNOS_RefereeReadMapCommand(SRNOS_RefereeMapCommand *out);
+bool SRNOS_RefereeReadRadarMapData(SRNOS_RefereeRadarMapData *out);
+bool SRNOS_RefereeReadPathData(SRNOS_RefereePathData *out);
+bool SRNOS_RefereeReadRobotMapData(SRNOS_RefereeRobotMapData *out);
+
+// One consistent read of the latest 0x0201 and 0x0202. The return value
+// reports 0x0201 freshness. An expired 0x0202 yields zero and buffer_valid=false.
+typedef struct {
+  uint32_t last_rx_ms;  // Last accepted message, not a per-field timestamp.
+  uint16_t chassis_power_limit; // W
+  uint16_t buffer_energy;       // J
+  bool gimbal_output;
+  bool chassis_output;
+  bool buffer_valid;
+} SRNOS_RefereePowerStatus;
+bool SRNOS_RefereeReadPowerStatus(SRNOS_RefereePowerStatus *out);
+
+// Optional full copy with the same expiration rules for bulk consumers.
 void SRNOS_RefereeGetSnapshot(SRNOS_RefereeSnapshot *out);
 
-// Event stream API for one-shot frames (0x0206/0x0207):
+// Task-only event stream API for one-shot frames (0x0206/0x0207):
 // - cursor is "last consumed seq".
 // - To consume only future events, initialize cursor = SRNOS_RefereeEventCursorNow().
 // - dropped returns skipped event count due to ring overwrite (can be NULL).

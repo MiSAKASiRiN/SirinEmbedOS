@@ -1,5 +1,5 @@
 #include "thread_internal.h"
-#include "SirinEmbedOS/Services/Referee/Receiver/RefereeReceiver.h"
+#include "../referee_internal.h"
 
 #include "cmsis_os2.h"
 #include "FreeRTOS.h"
@@ -8,10 +8,6 @@
 
 #ifndef SRNOS_REFEREE_TASK_PERIOD_MS
 #define SRNOS_REFEREE_TASK_PERIOD_MS 1u
-#endif
-
-#ifndef SRNOS_REFEREE_ONLINE_TIMEOUT_MS
-#define SRNOS_REFEREE_ONLINE_TIMEOUT_MS 100u
 #endif
 
 #ifndef SRNOS_REFEREE_DEBUG_REFRESH_MS
@@ -37,7 +33,6 @@ extern "C" void SRNOS_RefereeTask(void *argument)
 
   (void)config; /* Binding and initialization are completed before startup. */
   if (!SRNOS_RefereeReceiverReady()) return;
-  SRNOS_RefereeSnapshot snap = {};
   uint32_t last_dbg_tick = 0;
   auto step=[&](){
     SRNOS_RefereePoll();
@@ -46,43 +41,22 @@ extern "C" void SRNOS_RefereeTask(void *argument)
     if ((uint32_t)(now_tick - last_dbg_tick) >= SRNOS_REFEREE_DEBUG_REFRESH_MS) {
       last_dbg_tick = now_tick;
 
-      SRNOS_RefereeGetSnapshot(&snap);
+      SRNOS_RefereeDebugWatch snap{};
+      snap.update_tick_ms = now_tick;
+      SRNOS_RefereeCaptureDebugWatch(&snap);
       memcpy((void *)&SRNOS_DebugRefereeRobotStateDbg, &snap.robot_state, sizeof(SRNOS_DebugRefereeRobotStateDbg));
       SRNOS_DebugRefereeLastRxMsDbg = snap.last_rx_ms;
-      SRNOS_DebugRefereeOnlineDbg = SRNOS_RefereeIsOnline(SRNOS_REFEREE_ONLINE_TIMEOUT_MS) ? 1u : 0u;
+      SRNOS_DebugRefereeOnlineDbg = snap.online;
       SRNOS_RefereeGimbalOn  = snap.robot_state.power_management_gimbal_output != 0;
       SRNOS_RefereeChassisOn = snap.robot_state.power_management_chassis_output != 0;
       SRNOS_RefereeShooterOn = snap.robot_state.power_management_shooter_output != 0;
 
       taskENTER_CRITICAL();
       __atomic_fetch_add(&SRNOS_DebugRefereeDebugWatchSeq, 1u, __ATOMIC_ACQ_REL);
-      SRNOS_DebugRefereeDebugWatch100ms.update_tick_ms = now_tick;
-      SRNOS_DebugRefereeDebugWatch100ms.last_rx_ms = snap.last_rx_ms;
-      SRNOS_DebugRefereeDebugWatch100ms.online = SRNOS_DebugRefereeOnlineDbg;
-      SRNOS_DebugRefereeDebugWatch100ms.reserved[0] = 0u;
-      SRNOS_DebugRefereeDebugWatch100ms.reserved[1] = 0u;
-      SRNOS_DebugRefereeDebugWatch100ms.reserved[2] = 0u;
-      memcpy((void *)&SRNOS_DebugRefereeDebugWatch100ms.game_status,
-             &snap.game_status,
-             sizeof(SRNOS_DebugRefereeDebugWatch100ms.game_status));
-      memcpy((void *)&SRNOS_DebugRefereeDebugWatch100ms.robot_state,
-             &snap.robot_state,
-             sizeof(SRNOS_DebugRefereeDebugWatch100ms.robot_state));
-      memcpy((void *)&SRNOS_DebugRefereeDebugWatch100ms.power_heat_data,
-             &snap.power_heat_data,
-             sizeof(SRNOS_DebugRefereeDebugWatch100ms.power_heat_data));
-      memcpy((void *)&SRNOS_DebugRefereeDebugWatch100ms.robot_hurt,
-             &snap.robot_hurt,
-             sizeof(SRNOS_DebugRefereeDebugWatch100ms.robot_hurt));
-      memcpy((void *)&SRNOS_DebugRefereeDebugWatch100ms.shoot_data,
-             &snap.shoot_data,
-             sizeof(SRNOS_DebugRefereeDebugWatch100ms.shoot_data));
+      memcpy((void *)&SRNOS_DebugRefereeDebugWatch100ms, &snap, sizeof(snap));
       __atomic_fetch_add(&SRNOS_DebugRefereeDebugWatchSeq, 1u, __ATOMIC_RELEASE);
       taskEXIT_CRITICAL();
     }
-
-
-
   };
   auto wait=[]()->bool { osDelay(SRNOS_REFEREE_TASK_PERIOD_MS);return true; };
   SRNOS_KernelRunCpp(step,wait,0,false);

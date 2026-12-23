@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased — 2026-12-23
+
+- 统一接收分发、消息类型和超时规则，增加 `SRNOS_RefereeRead…`、`SRNOS_RefereeMessageValid` 与 `SRNOS::Referee`。功率组合一次读取最新的限制、缓冲与供电位。保留 `SRNOS_RefereeGetSnapshot`，移除 `SRNOS_DebugRefereeSnapshotRawDbg` 及每帧 464 B 镜像复制。原调试观察项可改用 `SRNOS_RefereeGetDebugWatch` 查看摘要，完整字段通过全量接口读取。
+- 单核任务临界区内同时发布状态和事件，去掉每槽的写入标记。默认 64 槽从 1536 B 减至 1280 B，保留每读者游标和覆盖计数。接收任务只提取调试字段，栈配置与调度不变。
+- 独立 C11/C++17 头文件和示例、Minimal Debug、父工程多配置构建通过。主机回放覆盖 24 类消息、分片、CRC 与长度错误、时效、八种供电位组合、并发读、事件覆盖及独立游标，ASan 和 UBSan 通过。Sentry 实板 UART9 收到连续的 0x0206 帧，读者游标跨过 64 槽后无丢失。未测临界区耗时与调度抖动。
+
 ## Unreleased — 2026-12-20
 
 - 新增可选 D1 静态线程与串口资源，修正供电状态对单比特字段的重复掩码。Debug 和 Release 固件离线回放通过分片、连续帧、CRC 拒绝、超时和八种供电位组合检查。实板服务启动，未收到实际裁判帧，发送与 UI 未验证。

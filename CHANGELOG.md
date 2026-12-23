@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-23
+
+- [裁判服务](Source/Services/Referee/README.md) 增加 C11 和 C++17 按消息读取、有效性检查及功率组合读取。24 类消息共用一份状态，受击与射击保留独立游标。移除完整原始调试镜像，保留全量读取和摘要诊断。Minimal Debug、父工程固件及主机帧回放通过。Sentry 实板已验证 UART9 接收与受击事件读取。
+
 ## Unreleased — 2026-12-22
 
 - 新增 [DM 单次调试](Source/Devices/Motors/README.md#达妙单次调试)。本地 Classic CAN 支持未知反馈 SID 的扫描、状态查询、参数读写与显式保存。CMake 将 `SRNOS_CAN_DEBUG` 同步给应用和 SDK，非 Debug 构建不含调试路径。主机与 ARM 离线回放通过，未连接实车，未验证驱动器写入和掉电保持。
