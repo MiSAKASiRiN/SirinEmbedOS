@@ -35,6 +35,7 @@ set(SRNOS_DEVICES_SOURCES
     Source/Devices/NaviVision/NaviVision.cpp
     Source/Devices/OMXBatV2/OMXBatV2.cpp
     Source/Devices/Supercapacitor/Supercapacitor.cpp
+    Source/Devices/Supercapacitor/SupCapV3Meter.cpp
 )
 if(SIRINEMBEDOS_CAN_ROUTER_LINK_ROLE STREQUAL "OFF")
     list(APPEND SRNOS_DEVICES_SOURCES Source/IO/CAN/RouterLink/router_link_disabled.cpp)

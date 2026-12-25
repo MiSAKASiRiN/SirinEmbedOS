@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — 2026-12-26
+
+- SUPCAP-V3-METER 支持实例级标准 ID，RouterLink 同端可同时接收两块电流计。主机测试覆盖双 ID、注册冲突、冻结、超时与收帧隔离。未编译固件，未上板。
+
+## Unreleased — 2026-12-25
+
+- 增加 [SUPCAP-V3-METER 2](Source/Devices/Supercapacitor/README.md#supcap-v3-meter-2) 的只读解析与 RouterLink 共线接收。主机回放及三种角色的 Debug、Release 构建通过。主控实测共线接收，存在序号缺口，未验带载精度。
+
 ## Unreleased — 2026-12-23
 
 - [裁判服务](Source/Services/Referee/README.md) 增加 C11 和 C++17 按消息读取、有效性检查及功率组合读取。24 类消息共用一份状态，受击与射击保留独立游标。移除完整原始调试镜像，保留全量读取和摘要诊断。Minimal Debug、父工程固件及主机帧回放通过。Sentry 实板已验证 UART9 接收与受击事件读取。

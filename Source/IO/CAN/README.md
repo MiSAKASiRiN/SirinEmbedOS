@@ -12,6 +12,8 @@ Native/External 管理硬件收发，Router 管理 Classic 路由与 adapter，F
 
 `RouterLink.h` 提供一次性的 `SRNOS_CANRouterLinkConfigure()` 启动声明，默认不声明即禁用。MASTER 与 ROUTER 各自选择本地 CAN1/2/3；CAN4 不作为链路，但可注册本地 CAN4 或 `remote_can4` 上的设备。MASTER 另外填写预期 Router 链路控制器号，ROUTER 的 `router_controller` 填 0。编号可以不同；Router 的链路控制器对应 remote 通道被保留，其余 remote 编号不递补。
 
+[SUPCAP-V3-METER](../../Devices/Supercapacitor/README.md#supcap-v3-meter-2) 可在链路声明后通过专用设备接口绑定至多两个本地只读对象。每个对象独占一个标准 ID，禁止使用 0x620 和 0x621。两端分别按需注册。有效电流计帧在 RX 任务内分流，不进入链路队列、心跳、错误计数或链路 DLC 统计。公共 raw 订阅和发送仍受限，统计总线占用时需另计电流计流量。
+
 配置回调先声明链路，再注册提供静态路由描述的远程电机 adapter。本轮远程 raw Classic 订阅缺少实体与完整描述，最终 Prepare 会拒绝；普通本地 raw 用法不变。同一声明重复调用成功，角色与构建不符返回 `SRNOS_CAN_ROUTER_LINK_UNAVAILABLE`，同角色更换控制器返回 `SRNOS_CAN_ROUTER_LINK_CONFLICT`；冻结后返回 `SRNOS_CAN_ROUTER_LINK_FROZEN`。首次声明若选中已有 Classic adapter、raw 订阅、待发 one-shot 或 FD 订阅的控制器，也返回 CONFLICT 且不改变所有权；可以在配置阶段解除原占用后重试。声明成功后公共 Classic/FD 注册与发送入口返回各自的 `RESERVED` 错误，禁止业务旁路使用链路。
 
 链路控制器还必须在 `SystemConfig.can[]` 中设为合法 FD+BRS；`SRNOS_SystemValidate()` 和最终 CAN Prepare 都核对该要求。未声明链路的本地 Classic/FD 用法、容量和工作线程保持原合同。未声明 MASTER 或在 ROUTER 上注册 remote 返回 `SRNOS_CAN_UNAVAILABLE`。

@@ -44,6 +44,8 @@ static SRNOS_CANRouterLinkStatus status;
 static SRNOS_CANRouterLinkStreamBinding stream_binding;
 static SRNOS_CANRouterLinkStreamStatus stream_status;
 static SRNOS_CANRouterLinkTraffic traffic;
+struct MeterBinding { uint16_t id; SRNOS_CANRouterLinkMeterRx receive; void *user; };
+static MeterBinding meters[2];
 static SRNOS_CANRouterLinkPacketBinding packet_binding;
 static SRNOS_CANRouterLinkPacketStatus packet_status;
 /* Each queue slot is 320 B on ARM. The active TX packet remains in its FIFO
@@ -911,8 +913,30 @@ extern "C" bool SRNOS_CANRouterLinkPrepare(void) {
     if constexpr (BuildRole==SRNOS_CAN_ROUTER_LINK_MASTER)reset_remote();
     reset_stream();reset_packet();announce(SRNOS_CAN_ROUTER_LINK_EVENT_RESET_REQUIRED);publish();return true;
 }
+extern "C" SRNOS_CANFDResult SRNOS_CANRouterLinkBindMeter(uint16_t id, SRNOS_CANRouterLinkMeterRx receive, void *user) {
+    if (prepared || SRNOS_CAN_ConfigurationFrozen()) return SRNOS_CANFD_FROZEN;
+    if (!receive || !user || SRNOS_CANRouterLinkDeclaredConfig()->role == SRNOS_CAN_ROUTER_LINK_DISABLED)
+        return SRNOS_CANFD_INVALID;
+    if (id > 0x7ffu) return SRNOS_CANFD_INVALID;
+    if (id == MasterId || id == RouterId) return SRNOS_CANFD_RESERVED;
+    for (auto &meter : meters) {
+        if (!meter.receive) {
+            meter = {id, receive, user};
+            return SRNOS_CANFD_OK;
+        }
+        if (meter.id == id || meter.user == user)
+            return meter.id == id && meter.receive == receive && meter.user == user ?
+                SRNOS_CANFD_OK : SRNOS_CANFD_FULL;
+    }
+    return SRNOS_CANFD_FULL;
+}
 extern "C" bool SRNOS_CANRouterLinkReceive(uint8_t controller,const Frame *frame,uint32_t now) {
     if(!prepared || config.role==SRNOS_CAN_ROUTER_LINK_DISABLED || controller!=config.local_controller)return false;
+    // Independent RX-only device. Never offer either link ID to the meter callback.
+    if (frame && frame->id != MasterId && frame->id != RouterId) {
+        for (const auto &meter : meters)
+            if (meter.receive && frame->id == meter.id && meter.receive(frame, now, meter.user)) return true;
+    }
     const unsigned dlc=frame?dlc_index(frame->length):16u;
     bool notify;
     {

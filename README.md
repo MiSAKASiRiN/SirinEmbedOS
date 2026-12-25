@@ -68,6 +68,7 @@ cmake --build --preset Debug
 | 接 DR16、WFLY W.Bus 或 VT02/VT12 | DR16 提供摇杆和键鼠，W.Bus 提供原始通道与可选校准，VT02/VT12 支持键鼠及 A5 自定义数据。[DR16 与串口配置](Examples/PrototypeBindings/README.md) · [W.Bus](Source/Services/RemoteControl/WBus/README.md) · [VT02/VT12](Docs/VT02VT12.md) |
 | 通过 FDCAN 连接第二块板 | [RouterLink v5](Docs/FDCANRouter.md) 支持主控、路由板和关闭三种编译配置。默认关闭。 |
 | 接 CAN 电机或使用原始 CAN FD | 四路 CAN 在启动时分别选择 Classic 或 FD。现有电机适配器使用 Classic 1 Mbit/s。[电机型号与示例](Source/Devices/Motors/README.md) · [CAN](Source/IO/CAN/README.md) · [FD 示例](Examples/CANFD/README.md) |
+| 读取电流计 | [SUPCAP-V3-METER 2](Source/Devices/Supercapacitor/README.md#supcap-v3-meter-2) 支持普通 CAN FD 和 RouterLink 共线接收。启动时按标准 ID 绑定，链路同端最多两块，各自保存四路电流、两路电压和标定状态。 |
 | 读取电池板 | [OMX-BATV2](Source/Devices/OMXBatV2/README.md) 使用 Classic CAN 只读适配器，提供电压、电流、温度、电量和电源状态快照。 |
 | 接串口协议、裁判系统或 RS485 设备 | 配置物理端口后为它指定一个所有者，应用和内置协议通过同一套通道接口收发。裁判状态支持多个任务按消息读取，受击和射击共用带独立游标的事件环。[Serial](Source/IO/Serial/README.md) · [裁判系统](Source/Services/Referee/README.md) · [RS485](Source/IO/RS485/README.md) |
 | 读取输入、处理业务消息 | Input 提供各来源的一致快照和事件，Message 按 service/type 分发，SirinRMT 可携带通道、按键、相对增量或车体系平面速度。[Input](Source/Services/Input/README.md) · [Message](Source/Services/Message/README.md) · [组合示例](Examples/InputMessages/README.md) |

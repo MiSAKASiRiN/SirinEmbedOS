@@ -1,5 +1,7 @@
 # FDCAN RouterLink
 
+[SUPCAP-V3-METER 电流计](../Source/Devices/Supercapacitor/README.md#supcap-v3-meter-2) 可与板间链路共用物理总线。在需要读取的一端先声明 RouterLink，再按不同标准 ID 注册最多两个电流计对象。控制器仍由 RouterLink 管理，电流计独立接收，不参加会话或心跳。未注册的一端仍将该 ID 计入 `invalid_packets`。
+
 当前 SDK 已实现独立逻辑 CAN、两端链路独占、按实际电机注册生成的启动映射、协议 v5 握手、Classic 电机帧双向转发、INS 融合姿态流、VT03/VT13 双向包桥、静态停止动作、消费者复位确认和固定映射自动重连。实现面向一台主控、一台 Router 和一条专用 FDCAN 链路；以太网 SirinRMT 桥接、微秒聚合期限和完整带宽准入仍是后续工作。本专题描述代码合同；编译和实机验证范围记录在[根变更记录](../CHANGELOG.md)与 [CAN 变更记录](../Source/IO/CAN/CHANGELOG.md)，单电机和特定故障试验不能外推到所有负载与恢复场景。
 
 公共接入见 [CAN 模块](../Source/IO/CAN/README.md)、[RouterLink.h](../Include/SirinEmbedOS/IO/CAN/RouterLink.h) 和[电机模块](../Source/Devices/Motors/README.md)。父项目只使用公开接口；协议与转发实现位于 `Source/IO/CAN/RouterLink/`。

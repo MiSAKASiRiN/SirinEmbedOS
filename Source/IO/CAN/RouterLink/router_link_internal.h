@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 #if SRNOS_CAN_ROUTER_LINK_ROLE != SRNOS_CAN_ROUTER_LINK_ROLE_OFF
+typedef bool (*SRNOS_CANRouterLinkMeterRx)(const SRNOS_CANFDFrame *frame, uint32_t now_ms, void *user);
+SRNOS_CANFDResult SRNOS_CANRouterLinkBindMeter(uint16_t id, SRNOS_CANRouterLinkMeterRx receive, void *user);
 bool SRNOS_CANRouterLinkPrepare(void);
 void SRNOS_CANRouterLinkService(uint8_t controller, uint32_t now_ms);
 uint32_t SRNOS_CANRouterLinkNextWait(uint8_t controller, uint32_t now_ms);
