@@ -35,7 +35,7 @@ ICMP Echo 由 worker 自动响应，不需要应用轮询；ICMP 错误处理使
 - `SRNOS_NetworkGetStatus`：配置、就绪/链路状态和计数。`udp_submitted` 表示
   协议栈已交给二层；MAC 完成须另外查看 `SRNOS_EthernetGetStatus`，UDP 没有送达保证。
 
-父项目可以在 SDK 配置头设置 `SRNOS_UDP_TX_BURST`（1～4，默认 1），指定网络线程每个 5 ms 周期最多处理几个已排队的数据报。发送队列至少两槽，并能容纳一次完整突发。每增加一槽约增加 1.5 KiB 静态 RAM。等待 ARP 时保留队首，下一周期再试。
+父项目可以在 SDK 配置头设置 `SRNOS_UDP_TX_BURST`（1～4，默认 1），指定网络线程每轮最多处理几个已排队的数据报。另可配置 `SRNOS_NETWORK_POLL_MS`（1～5，默认 5），调整每轮处理完成后的等待时间，单位 ms。缩短等待会增加调度与处理开销，实际周期还包括执行及抢占时间。发送队列至少两槽，并能容纳一次完整突发。每增加一槽约增加 1.5 KiB 静态 RAM。等待 ARP 时保留队首，下一周期再试。
 
 SDK 不注册默认业务 UDP 服务。应用自行消费和发送数据，并定义业务协议。
 无网关时只支持同子网通信。
@@ -68,7 +68,7 @@ raw UDP 槽或 Message 端口；不能通过公共 UDPSend/Receive 访问该端�
 - 使用客户端单调收发时间与服务器接收/发送时间进行往返补偿；支持首次本地没有
   Unix 时间的交换。日期窗口为 2000-01-01 至 2099-12-31，覆盖 2036 NTP era 回绕。
 - 收包期限 1 秒，扣除服务器处理时间后的 RTT 必须不超过 50 ms。软件时间戳包含
-  二层排队与现有 5 ms worker 周期影响，不承诺亚毫秒对齐，不是完整 NTP 驯频实现。
+  二层排队与worker 轮询间隔影响，不承诺亚毫秒对齐，不是完整 NTP 驯频实现。
 - 等待 ARP 时每秒请求一次解析；不将已打时间戳的 NTP 负载交给 ARP 等待队列。
   失败后从 15 秒开始指数退避，最多 1024 秒；成功后按配置周期请求。
 - 识别 KoD：RATE 至少等待 64 秒并尊重上限 1024 秒内的服务器 poll，DENY/RSTR
@@ -152,7 +152,7 @@ bool take_stop_event(void)
 
 `NO_SYS=1` 不意味着忙循环：所有 lwIP 调用（含 `sys_check_timeouts`）仅发生在
 优先级 15、6 KiB 栈的 Network worker。每轮每个在线接口最多读取四帧、默认处理一条 UDP 发送，
-随后显式等待 5 ms；Kernel 的 loop period 字段仅用于统计，不能替代等待。
+随后显式等待 `SRNOS_NETWORK_POLL_MS`（默认 5 ms）；Kernel 的 loop period 字段仅用于统计，不能替代等待。
 Network 线程预算为 7 KiB RTOS heap。lwIP 使用独立的静态 D1 heap，基础模式 8 KiB，扩展模式 32 KiB。
 默认配置使用 TX 两槽，等待 ARP 的报文留在队首，四端口各
 一个 RX 槽；未配置端口不建立 queue/PCB，固定容量存储仍计入链接预算。
@@ -200,7 +200,7 @@ Write 整段接纳或返回 0；Read 取走的字节由 worker 更新 TCP 窗口
 一项 TCP DNS-SD 服务。TXT 单条至多 63 字节，总编码长度至多 255 字节，hostname/instance 至多 63 字节。
 使用随 SDK 固定的 lwIP mDNS responder、IGMP；不提供通用 DNS resolver。
 
-所有 lwIP 调用仍位于既有优先级 15、6 KiB 栈、5 ms 周期的 Network worker。
+所有 lwIP 调用仍位于既有优先级 15、6 KiB 栈、默认等待 5 ms的 Network worker。
 USB IRQ 使用静态 RX/TX 各 4 帧，最大 1514 B；不调用 lwIP 或分配器。SDK 接口的队列
 成功不等于送达。网络读取有界，TCP 窗口负责背压，不阻塞 CAN/UART 服务。
 

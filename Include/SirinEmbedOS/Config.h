@@ -21,7 +21,14 @@
 #error "SRNOS_MONITOR_ADC_PERIOD_MS must be 1, 10 or 1000"
 #endif
 
-/* Maximum queued UDP datagrams drained per 5 ms Network worker cycle. */
+#ifndef SRNOS_NETWORK_POLL_MS
+#define SRNOS_NETWORK_POLL_MS 5u
+#endif
+#if SRNOS_NETWORK_POLL_MS < 1 || SRNOS_NETWORK_POLL_MS > 5
+#error "SRNOS_NETWORK_POLL_MS must be 1..5"
+#endif
+
+/* Maximum queued UDP datagrams drained per Network worker cycle. */
 #ifndef SRNOS_UDP_TX_BURST
 #define SRNOS_UDP_TX_BURST 1u
 #endif

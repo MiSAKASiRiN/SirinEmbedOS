@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-26
+
+- 新增 `SRNOS_NETWORK_POLL_MS`，允许父项目将网络工作线程的轮询等待配置为 1–5 ms，默认仍为 5 ms。解决多路高频 UDP 超出单轮发送预算的问题。1 ms 配置已通过父工程 Debug、Release 构建及 USB ECM 双流收发测试。未验证 LAN 双网口并发。
+
 ## Unreleased — 2026-12-21
 
 - 支持 ECM 主接口和 LAN8720 消息接口并行，按接口绑定 UDP、TCP、DHCP 和 NTP。每个接口独立维护链路代次、发送队列和 ARP 等待。ARM 回放验证两个接口独立收发、断连重连、跨接口投递拒绝、DHCP、TCP 握手响应、NTP 校时与保持。未进行双口实板验证。

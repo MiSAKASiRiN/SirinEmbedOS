@@ -420,7 +420,7 @@ static void step(void *context)
 static bool wait_next(void *context)
 {
     (void)context;
-    vTaskDelay(pdMS_TO_TICKS(5)); /* RunLoop period is metrics only, not a delay. */
+    vTaskDelay(pdMS_TO_TICKS(SRNOS_NETWORK_POLL_MS)); /* RunLoop period is metrics only, not a delay. */
     return true;
 }
 static void entry(void *context)

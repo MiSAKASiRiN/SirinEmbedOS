@@ -2,6 +2,8 @@
 
 ## Unreleased — 2026-12-26
 
+- 新增 `SRNOS_NETWORK_POLL_MS`，允许父项目将网络工作线程的轮询等待配置为 1–5 ms，默认仍为 5 ms。解决多路高频 UDP 超出单轮发送预算的问题。1 ms 配置已通过父工程 Debug、Release 构建及 USB ECM 双流收发测试。未验证 LAN 双网口并发。
+
 - SUPCAP-V3-METER 支持实例级标准 ID，RouterLink 同端可同时接收两块电流计。主机测试覆盖双 ID、注册冲突、冻结、超时与收帧隔离。未编译固件，未上板。
 
 ## Unreleased — 2026-12-25
