@@ -472,6 +472,12 @@ SRNOS_REFEREE_MESSAGES(SRNOS_REFEREE_READER)
 
 bool SRNOS_RefereeReadPowerStatus(SRNOS_RefereePowerStatus *out)
 {
+  return SRNOS_RefereeReadPowerStatusTimed(out, NULL);
+}
+
+bool SRNOS_RefereeReadPowerStatusTimed(SRNOS_RefereePowerStatus *out, uint32_t *buffer_age_ms)
+{
+  if (buffer_age_ms) *buffer_age_ms = UINT32_MAX;
   if (!out) return false;
   *out = (SRNOS_RefereePowerStatus){0};
   taskENTER_CRITICAL();
@@ -484,7 +490,10 @@ bool SRNOS_RefereeReadPowerStatus(SRNOS_RefereePowerStatus *out)
     out->chassis_output = g_snapshot.robot_state.power_management_chassis_output;
     out->buffer_valid = SRNOS_RefereeFresh(now, g_updated_ms[SRNOS_REFEREE_INDEX_POWER_HEAT_DATA],
                                           SRNOS_REFEREE_INDEX_POWER_HEAT_DATA);
-    if (out->buffer_valid) out->buffer_energy = g_snapshot.power_heat_data.buffer_energy;
+    if (out->buffer_valid) {
+      out->buffer_energy = g_snapshot.power_heat_data.buffer_energy;
+      if (buffer_age_ms) *buffer_age_ms = now - g_updated_ms[SRNOS_REFEREE_INDEX_POWER_HEAT_DATA];
+    }
   }
   taskEXIT_CRITICAL();
   return online;

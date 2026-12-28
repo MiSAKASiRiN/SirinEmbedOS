@@ -414,6 +414,8 @@ typedef struct {
   bool buffer_valid;
 } SRNOS_RefereePowerStatus;
 bool SRNOS_RefereeReadPowerStatus(SRNOS_RefereePowerStatus *out);
+// Same snapshot, with independent 0x0202 age (UINT32_MAX if invalid).
+bool SRNOS_RefereeReadPowerStatusTimed(SRNOS_RefereePowerStatus *out, uint32_t *buffer_age_ms);
 
 // Optional full copy with the same expiration rules for bulk consumers.
 void SRNOS_RefereeGetSnapshot(SRNOS_RefereeSnapshot *out);

@@ -56,6 +56,7 @@ bool read_robot_hp(uint16_t *hp)
 - `0x0201` 是在线依据，默认有效期 1000 ms。它失效时所有状态读取均无效。在线时，每类消息再按自己的接收时刻判断有效期。读取不会修改共享区。交互消息 `0x0301` 只保留最近一条，按 `user_data_len` 取最多 112 B。
 - 只查时效可用 `Online()`、`RobotStateValid()`、`PowerHeatDataValid()` 或 `MessageValid(SRNOS_REFEREE_CMD_GAME_STATUS)`。C 接口为 `SRNOS_RefereeIsOnline(0)` 和 `SRNOS_RefereeMessageValid(cmd_id)`。前者的超时参数保留且不参与计算。单独检查后消息可能更新，控制逻辑应使用与读数一起返回的有效性。
 - 单核 FreeRTOS 下，每次状态读取在临界区内取数和对应时间。两次调用之间可能收到新帧。需要一起使用功率限制和缓冲时，调用 `PowerStatus(&online)` 或 `SRNOS_RefereeReadPowerStatus(&power)`。返回的 12 B 结果包含 `chassis_power_limit`（W）、`buffer_energy`（J）、云台和底盘供电位、`buffer_valid` 及最后一条已接纳消息的 `last_rx_ms`。这两种帧可在不同时刻到达。仅 `0x0202` 失效时，在线状态保持，`buffer_valid` 为 false，缓冲为 0。
+- `SRNOS_RefereeReadPowerStatusTimed(&power, &age_ms)` 在同一临界区额外返回 `0x0202` 报文年龄，失效时为 `UINT32_MAX`。相同值的新报文也刷新年龄，其他消息不刷新。允许传入空年龄指针。
 - 需要全部消息时可显式调用 `SRNOS_RefereeGetSnapshot(&snapshot)`，调用方提供 464 B 输出。该接口复制整份状态和各消息时刻，再在临界区外清除输出中的过期字段。高频任务优先使用单消息和组合接口。
 
 ## 受击与射击事件

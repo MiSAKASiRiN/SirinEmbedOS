@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-28
+
+- 裁判服务增加 `SRNOS_RefereeReadPowerStatusTimed`，同时读取功率快照和缓冲报文的独立年龄。保留原有接口和协议。
+
 ## Unreleased — 2026-12-26
 
 - 新增 `SRNOS_NETWORK_POLL_MS`，允许父项目将网络工作线程的轮询等待配置为 1–5 ms，默认仍为 5 ms。解决多路高频 UDP 超出单轮发送预算的问题。1 ms 配置已通过父工程 Debug、Release 构建及 USB ECM 双流收发测试。未验证 LAN 双网口并发。
