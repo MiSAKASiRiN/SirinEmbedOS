@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-29
+
+- 增加启动任务句柄查询、按需接入的 STAI 模型适配及推理时序统计与快照。未使用推理的工程不引入 ST 依赖。Minimal 与父项目 Debug、Release 构建通过，实际调度时延待上板测量。
+
 ## Unreleased — 2026-12-28
 
 - 裁判服务增加 `SRNOS_RefereeReadPowerStatusTimed`，同时读取功率快照和缓冲报文的独立年龄。保留原有接口和协议。

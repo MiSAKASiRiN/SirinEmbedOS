@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-29
+
+- 增加 SRNOS_ThreadGetConfigured，按名称查询启动应用任务，沿用代次检查。ARM 模拟验证查询范围、旧代次拒绝和事件位合并，底层 RTOS 调用使用桩，未验证实机调度。
+
 ## Unreleased — 2026-12-21
 
 - 双网口启动时校验有线开关和 Message UDP 端口，启动预算包含第二接口与发送队列。基础与扩展网络固件构建及 ARM 启动模拟通过。

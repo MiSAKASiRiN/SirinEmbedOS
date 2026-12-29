@@ -8,7 +8,7 @@ Minimal 默认关闭双网口。需要同时使用 USB 诊断和有线消息时�
 
 ## 父项目如何建立线程
 
-若希望把一项固定任务的注册与实现放入自己的 `.c` 文件，见 [StartupTask](../StartupTask/README.md)。下面的 Minimal 演示需要管理句柄时如何在应用线程内创建任务。
+若希望把一项固定任务的注册与实现放入自己的 `.c` 文件，见 [StartupTask](../StartupTask/README.md)。启动列表任务可在应用放行后用 `SRNOS_ThreadGetConfigured` 按名称获取句柄。本例的运行期任务直接使用创建返回的句柄。
 
 本示例采用运行期创建：SDK 调度并完成应用启动屏障后调用 `SRNOS_ApplicationMain()`；该入口声明 Heartbeat 的 `SRNOS_ThreadConfig`，调用 `SRNOS_ThreadCreate()`，将句柄保存到 `application_task`，然后返回。Heartbeat 每 1000 ms 执行一次 `application_step`，更新 `sirinos_minimal_heartbeat`，等待与循环由 SDK 完成。创建后的任务不随 ApplicationMain 返回而结束。
 

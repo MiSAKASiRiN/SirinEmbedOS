@@ -120,6 +120,7 @@ target_link_options(sirinos_platform INTERFACE
 set_property(TARGET sirinos_platform PROPERTY INTERFACE_LINK_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/Board/Linker/SirinEmbedOS.ld")
 include(CMake/Firmware.cmake)
+include(CMake/EdgeAI.cmake)
 
 if(SIRINEMBEDOS_BUILD_EXAMPLE)
     # Explicit allowlist: public API examples, never private bench firmware.
