@@ -96,10 +96,11 @@ static bool SRNOS_VT03RouterLinkCurrent(const SRNOS_CANRouterLinkPacketContext *
 static void SRNOS_VT03RouterLinkForwardA5(uint16_t command,const uint8_t *data,uint16_t length,
                                   uint8_t sequence,void *unused) {
     (void)unused;
-    if(command!=0x0311u || length!=30u){++SRNOS_VT03RouterLinkState.invalid;return;}
+    if(command!=0x0311u || !SRNOS_VideoLinkDownlinkSize(length)){++SRNOS_VT03RouterLinkState.invalid;return;}
     if(!SRNOS_VT03RouterLinkState.ready || SRNOS_VT03RouterLinkInvalidatePending)return;
-    uint8_t frame[39];SRNOS_VideoLinkEncode(command,data,length,sequence,frame);
-    if(SRNOS_CANRouterLinkPacketWrite(frame,sizeof(frame))==SRNOS_CAN_ROUTER_LINK_PACKET_OK)++SRNOS_VT03RouterLinkState.video_forwarded;
+    uint8_t frame[9u+SRNOS_VIDEO_LINK_DOWNLINK_MAX_BYTES];
+    const uint16_t size=(uint16_t)SRNOS_VideoLinkEncode(command,data,length,sequence,frame);
+    if(SRNOS_CANRouterLinkPacketWrite(frame,size)==SRNOS_CAN_ROUTER_LINK_PACKET_OK)++SRNOS_VT03RouterLinkState.video_forwarded;
     else {++SRNOS_VT03RouterLinkState.dropped;SRNOS_VT03RouterLinkInvalidatePending=true;}
 }
 #endif
@@ -244,8 +245,9 @@ void SRNOS_VT03RouterLinkStep(uint32_t now) {
         SRNOS_VT03Dec decoded;
         if(length==21u && SRNOS_VT03Decode21(frame,&decoded)) {
             SRNOS_VT03RouterLinkPublishInput(&decoded,context.received_ms);++SRNOS_VT03RouterLinkState.rc_received;
-        } else if(SRNOS_VT03RouterLinkValidateA5(frame,length,0x0311u,30u)) {
-            SRNOS_VideoLinkOnFrameAt(0x0311u,frame+7,30,frame[3],NULL,context.received_ms);
+        } else if(length>=9u && SRNOS_VideoLinkDownlinkSize(length-9u) &&
+                  SRNOS_VT03RouterLinkValidateA5(frame,length,0x0311u,(uint16_t)(length-9u))) {
+            SRNOS_VideoLinkOnFrameAt(0x0311u,frame+7,(uint16_t)(length-9u),frame[3],NULL,context.received_ms);
             ++SRNOS_VT03RouterLinkState.video_received;
         } else ++SRNOS_VT03RouterLinkState.invalid;
 #endif

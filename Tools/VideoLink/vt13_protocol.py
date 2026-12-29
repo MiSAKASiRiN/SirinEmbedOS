@@ -43,8 +43,24 @@ def ping_request(request_id):
     return bytes(payload)
 
 
+def downlink_packet(kit, payload, *, a5_sequence=0, transport_sequence=0, timestamp_ms=0):
+    """Encode one 0311 command without opening a port. Never pad or truncate."""
+    if not isinstance(payload, (bytes, bytearray)) or len(payload) not in (30, 60):
+        raise ValueError("0311 requires 30 or 60 bytes")
+    if len(payload) == 30:
+        return kit.vt13_custom(bytes(payload), a5_sequence=a5_sequence,
+                               transport_sequence=transport_sequence, timestamp_ms=timestamp_ms)
+    # vtlink 1.0 limits vt13_custom to 30 B. Reuse its lower layers so the
+    # AA trailer and both CRCs follow the same contract at either length.
+    protocol = kit.protocol
+    inner = protocol.business_frame(0x0311, bytes(payload), a5_sequence)
+    segment = protocol.aa_type2_transport(inner, timestamp_ms=timestamp_ms,
+                                          sequence=transport_sequence)
+    return protocol.duml(0x63, segment, sender=0xAA, receiver=0x77, sequence=0)
+
+
 def ping_packet(kit, request_id, transport_sequence, milliseconds):
-    return kit.vt13_custom(ping_request(request_id),
+    return downlink_packet(kit, ping_request(request_id),
                           a5_sequence=transport_sequence & 255,
                           transport_sequence=transport_sequence & 65535,
                           timestamp_ms=milliseconds & 65535)

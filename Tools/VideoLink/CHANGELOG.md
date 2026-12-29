@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-30
+
+- 新增无 I/O 的 downlink_packet 编码入口，复用 vtlink 的 30 B 编码和 AA/type-2 层，支持 60 B 并保留原 CLI Ping 行为。两种长度均已在 VT13 实测。
+
 ## Unreleased — 2026-12-02 VT13 Protocol 诊断
 
 - 增加参数化的 Protocol-only CLI：显式选择串口和外部 vtlink 库目录，默认只接收；显式启用后仅发送 SDK SRVL Ping。独立 reader 持续接收，DTR/RTS 关闭、无流控、有限读写超时；不访问 Debug/视频接口，不发送键鼠、控制或任意业务数据。

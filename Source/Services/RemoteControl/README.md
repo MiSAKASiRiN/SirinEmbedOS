@@ -51,7 +51,7 @@ Router 在调度前预留一个 Serial 端点的同步对象、队列和候选�
 
 本地、远程代理、Router 导出三个模式互斥；本轮远程模式必须同时启用 `video_link_enabled`。Router 导出模式不注册本地 `vt03` 或 `sirinrmt.video`，也不运行本地 VideoLink 自动应答。主控保留 `InputFind("vt03")`、Input 快照/事件、Message 的 VIDEO/endpoint=0、`VideoLinkSend()` 和遥测注册接口；上述摇杆读取代码无需更换。需要 SirinRMT 的 VIDEO 输入时由主控显式打开对应位，其他传输来源保持独立。
 
-Router→主控逐份转发 CRC 有效的原始 21 B 遥控帧和完整 A5/0311（39 B）；反向转发 A5/0310（309 B）。不把多个 RC 帧合并成 latest 状态，因此正常负载下保留按键边沿与鼠标相对增量。桥接在两端各占用一项 RouterLink 复位消费者，与应用共用八项上限。完整包在 InputIO 消费，CAN worker 只做有界搬运；现有 3072 B InputIO 栈、优先级 47 和 1 ms 调度方式保持。VideoLink 的所有发送继续共用 40 Hz 上限，成功表示复制到本地发送队列，不代表 UART TC、图传交付或接收机执行。
+Router→主控逐份转发 CRC 有效的原始 21 B 遥控帧和完整 A5/0311（39 或 69 B）；反向转发 A5/0310（309 B）。不把多个 RC 帧合并成 latest 状态，因此正常负载下保留按键边沿与鼠标相对增量。桥接在两端各占用一项 RouterLink 复位消费者，与应用共用八项上限。完整包在 InputIO 消费，CAN worker 只做有界搬运；现有 3072 B InputIO 栈、优先级 47 和 1 ms 调度方式保持。VideoLink 的所有发送继续共用 50 Hz 上限，成功表示复制到本地发送队列，不代表 UART TC、图传交付或接收机执行。
 
 RouterLink 复位时，InputIO 在自己的周期使 `vt03` 与 `sirinrmt.video` 失效，清理旧 VIDEO 消息队列及服务 ACK，完成清理后确认 generation；SirinRMT 会话/序号去重状态保留。Router 取消旧 UART 发送并等已接纳项结束/取消后确认，已经在线上的字节不能撤销。UART 错误、溢出或恢复会清除半帧并通过有序失效标记通知主控；收到传输序号缺口也先失效再应用当前新包。不自动恢复应用使能或控制状态。
 

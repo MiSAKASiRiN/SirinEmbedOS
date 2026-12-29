@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-30
+
+- 兼容 RM2026 和 RM2027 的多长度常规串口报文。保留 464 B 快照和事件槽尺寸，新增 183 B 扩展状态及长度记录。C11/C++17 主机回放验证新旧帧交替、CRC、时效、电源位及受击坐标。2026 设备实测收到 17 B 的 0201、14 B 的 0202，尚未使用 2027 设备验证。
+
 ## Unreleased — 2026-12-23
 
 - 统一接收分发、消息类型和超时规则，增加 `SRNOS_RefereeRead…`、`SRNOS_RefereeMessageValid` 与 `SRNOS::Referee`。功率组合一次读取最新的限制、缓冲与供电位。保留 `SRNOS_RefereeGetSnapshot`，移除 `SRNOS_DebugRefereeSnapshotRawDbg` 及每帧 464 B 镜像复制。原调试观察项可改用 `SRNOS_RefereeGetDebugWatch` 查看摘要，完整字段通过全量接口读取。

@@ -227,9 +227,9 @@ Master 只清匹配 adapter、事件和样本，发布 `DEVICE_RESET_REQUIRED`�
 
 PACKET 的头 sequence 为整包 token；part 从零递增，非末片固定47 B，末片取剩余字节。每片重复 tag/total/age，尾部使用最小合法 DLC 并填零；只在同 session、token、长度和连续片号全部吻合后发布完整包。接收上限309 B，发送及交付 FIFO 各4包；完整包年龄50 ms、未完成重组20 ms超时。缺片、冲突、重复、队列满或过期均计数，不能部分交付，也不会自动重传或借此引发全链路故障。故障/换会话清全部包队列和重组状态。
 
-21 B遥控帧占一个48 B FD帧；39 B A5/0311占一个64 B FD帧；309 B A5/0310分为六个64 B帧和一个48 B帧。还支持Router到主控的一字节0失效标记，它是桥内部记录，绝不写到物理UART。已有 A5/RC CRC仍完整检查；A5内嵌A9字节不转成遥控输入。
+21 B遥控帧占一个48 B FD帧；39 B A5/0311占一个64 B FD帧，69 B A5/0311分为两片；309 B A5/0310分为六个64 B帧和一个48 B帧。还支持Router到主控的一字节0失效标记，它是桥内部记录，绝不写到物理UART。已有 A5/RC CRC仍完整检查；A5内嵌A9字节不转成遥控输入。
 
-发送不等待凑满帧；Packet 每毫秒至多用一个分片额度，且只在控制/测时/回执、电机与INS本轮候选都未提交时使用剩余额度。未缩减原队列或改变优先级；高优先负载持续占满时 Packet 可能软过期，不能把该调度当成保证UART吞吐。采用同一保守1M/5M模型，RC每14ms、0311每25ms、0310每25ms的假设负载额外占线约6.33%；实际值应从`SRNOS_CANRouterLinkGetTraffic()`单端TX+RX的DLC差分核算，不能把假设频率当成实测。
+发送不等待凑满帧；Packet 每毫秒至多用一个分片额度，且只在控制/测时/回执、电机与INS本轮候选都未提交时使用剩余额度。未缩减原队列或改变优先级；高优先负载持续占满时 Packet 可能软过期，不能把该调度当成保证UART吞吐。采用同一保守1M/5M模型，RC每14ms、39 B 0311每25ms、0310每25ms的假设负载额外占线约6.33%；实际值应从`SRNOS_CANRouterLinkGetTraffic()`单端TX+RX的DLC差分核算，不能把假设频率当成实测。
 
 `SRNOS_CANRouterLinkGetPacketStatus()` 独立于原RouterLink/INS状态ABI，区分完整包与分片、满队列、过期、错误、重组超时、重复/错序和复位清理。其rx_packets表示入服务FIFO，不代表服务解析成功；tx_packets表示所有分片已被CAN硬件接纳，不代表Router UART完成。READY、UART hardware_ready、Input online是三个独立事实。
 

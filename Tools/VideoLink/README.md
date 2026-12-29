@@ -38,9 +38,13 @@ python3 Tools/VideoLink/vt13_protocol.py \
 
 `--duration` 默认 30 秒，显式设为 0 时持续运行至 Ctrl-C，不接受负数或无穷值。持续模式一直占用已选 Protocol 端口，不设置自动关闭时刻；退出会关闭端口，此前与端口关闭相关的 RC 间歇可能重新出现。该模式不注册后台服务、开机启动或定时任务。
 
-`--ping-rate` 默认 0，允许 0～40 Hz，建议测量使用 1 Hz。SDK VideoLink 的 40 Hz 发送额度由遥测与 ACK 共用，工具的频率上限不是应答吞吐保证。最多保留八项待应答请求；满时跳过发送并计数。有明确时长时，最后一个 `--ping-timeout` 时段只接收应答，所以启用 Ping 时非零总时长必须大于超时；持续模式没有末尾等待阶段，停止时尚未匹配的请求保留在报告中。未应答请求不自动重发。
+`--ping-rate` 默认 0，允许 0～40 Hz，建议测量使用 1 Hz。SDK VideoLink 的 50 Hz 发送额度由遥测与 ACK 共用，工具的频率上限不是应答吞吐保证。最多保留八项待应答请求；满时跳过发送并计数。有明确时长时，最后一个 `--ping-timeout` 时段只接收应答，所以启用 Ping 时非零总时长必须大于超时；持续模式没有末尾等待阶段，停止时尚未匹配的请求保留在报告中。未应答请求不自动重发。
 
 SDK 在 VideoLink 服务内处理 `SRVL` / version 1 / operation `0x81`：主机的 30 B 请求经 A5/0311 与 DUML 09/63 下行，300 B SRVL type 3 ACK 经 A5/0310 与 DUML 09/62 返回。此请求不进入应用的 Message/Input 控制回调。接收端还须具备实际可用的 VideoLink 双向接线、服务配置与传输路径，端口打开本身不能证明 MCU 已收到请求。[SDK 服务合同](../../Source/Services/VideoLink/README.md)
+
+## 生成 0311 下行
+
+Python 调用 `downlink_packet(kit, payload, a5_sequence=0, transport_sequence=0, timestamp_ms=0)` 返回完整 DUML 字节串，不打开端口。kit 由 `load_vtlink(root)` 加载。载荷必须恰好 30 或 60 字节。60 B 使用 vtlink 1.0 的 protocol 模块构造 A5、AA/type-2、DUML 三级封装。调用方自行维护序号、时间戳及最高 75 Hz 发送频率。命令行仍只发送 30 B 的 SRVL v1 Ping。
 
 ## 输出与测量边界
 

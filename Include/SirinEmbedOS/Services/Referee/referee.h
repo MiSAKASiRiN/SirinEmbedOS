@@ -300,6 +300,93 @@ SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRadarMapData) == 24, "SRNOS_Refe
 SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereePathData) == 105, "SRNOS_RefereePathData size mismatch");
 SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRobotMapData) == 34, "SRNOS_RefereeRobotMapData size mismatch");
 
+/* Extended wire layouts. A suffix describes the layout, not a negotiated season.
+ * 17-byte state, 14-byte sentry and 48-byte map also occur in RM2026 V2. */
+typedef struct __attribute__((packed)) {
+  uint16_t ally_1_robot_HP, ally_2_robot_HP, ally_3_robot_HP, ally_4_robot_HP;
+  int16_t damage_difference;
+  uint16_t ally_7_robot_HP, ally_outpost_HP, ally_base_HP, enemy_outpost_HP, enemy_base_HP;
+} SRNOS_RefereeGameRobotHp2026;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeGameRobotHp2026) == 20, "GameRobotHp2026 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint16_t ally_1_robot_HP, reserved, ally_3_robot_HP, ally_4_robot_HP;
+  int16_t damage_difference;
+  uint16_t ally_7_robot_HP, outpost_R_HP, ally_base_HP, outpost_B_HP, enemy_base_HP;
+  uint16_t ally_control_degree, enemy_control_degree;
+} SRNOS_RefereeGameRobotHp2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeGameRobotHp2027) == 24, "GameRobotHp2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint32_t event_data, event_data_2;
+} SRNOS_RefereeEventData2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeEventData2027) == 8, "EventData2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint8_t robot_id, robot_level;
+  uint16_t current_HP, maximum_HP, shooter_barrel_cooling_value, shooter_barrel_heat_limit;
+  uint16_t chassis_power_limit;
+  float bullet_speed_limit;
+  uint8_t power_management_gimbal_output : 1;
+  uint8_t power_management_chassis_output : 1;
+  uint8_t power_management_shooter_output : 1;
+  uint8_t reserved_bits : 5;
+} SRNOS_RefereeRobotState2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRobotState2027) == 17, "RobotState2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint8_t recovery_buff;
+  uint16_t cooling_buff;
+  uint8_t defence_buff, vulnerability_buff;
+  uint16_t attack_buff;
+} SRNOS_RefereeBuff2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeBuff2027) == 7, "Buff2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint8_t armor_id : 4;
+  uint8_t hurt_type : 4;
+  uint16_t hit_sequence;
+  int16_t hit_position_x, hit_position_y;
+} SRNOS_RefereeRobotHurt2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRobotHurt2027) == 7, "RobotHurt2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint32_t rfid_status;
+  uint16_t rfid_status_2;
+} SRNOS_RefereeRfidStatus2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRfidStatus2027) == 6, "RfidStatus2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint32_t sentry_info;
+  uint16_t sentry_info_2;
+  uint64_t sentry_info_3;
+} SRNOS_RefereeSentryInfo2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeSentryInfo2027) == 14, "SentryInfo2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  uint8_t radar_info, radar_info_2;
+  uint16_t fortify_center_x, fortify_center_y, fortify_radius;
+} SRNOS_RefereeRadarInfo2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRadarInfo2027) == 8, "RadarInfo2027 size mismatch");
+
+typedef struct __attribute__((packed)) {
+  /* Each side: 1, reserved, 3, 4, reserved, 7. Each pair is x,y. */
+  uint16_t opponent[6][2], ally[6][2];
+} SRNOS_RefereeRadarMapData2027;
+SRNOS_REFEREE_STATIC_ASSERT(sizeof(SRNOS_RefereeRadarMapData2027) == 48, "RadarMapData2027 size mismatch");
+
+/* Like the legacy readers: false and zero on offline/expired/wrong layout. */
+bool SRNOS_RefereeReadGameRobotHp2026(SRNOS_RefereeGameRobotHp2026 *out);
+bool SRNOS_RefereeReadGameRobotHp2027(SRNOS_RefereeGameRobotHp2027 *out);
+bool SRNOS_RefereeReadEventData2027(SRNOS_RefereeEventData2027 *out);
+bool SRNOS_RefereeReadRobotState2027(SRNOS_RefereeRobotState2027 *out);
+bool SRNOS_RefereeReadBuff2027(SRNOS_RefereeBuff2027 *out);
+bool SRNOS_RefereeReadRobotHurt2027(SRNOS_RefereeRobotHurt2027 *out);
+bool SRNOS_RefereeReadRfidStatus2027(SRNOS_RefereeRfidStatus2027 *out);
+bool SRNOS_RefereeReadSentryInfo2027(SRNOS_RefereeSentryInfo2027 *out);
+bool SRNOS_RefereeReadRadarInfo2027(SRNOS_RefereeRadarInfo2027 *out);
+bool SRNOS_RefereeReadRadarMapData2027(SRNOS_RefereeRadarMapData2027 *out);
+
 #undef SRNOS_REFEREE_STATIC_ASSERT
 
 
@@ -343,9 +430,13 @@ typedef struct {
   uint32_t seq;       // Monotonic event sequence, starts from 1.
   uint32_t rx_tick_ms;
   uint16_t cmd_id;    // SRNOS_REFEREE_CMD_ROBOT_HURT / SRNOS_REFEREE_CMD_SHOOT_DATA
-  uint16_t reserved;
+  union {
+    uint16_t reserved; /* Legacy member name. */
+    uint16_t payload_length;
+  };
   union {
     SRNOS_RefereeRobotHurt robot_hurt;
+    SRNOS_RefereeRobotHurt2027 robot_hurt_2027; /* 0x0206 with payload_length == 7 */
     SRNOS_RefereeShootData shoot_data;
   } data;
 } SRNOS_RefereeEvent;

@@ -204,6 +204,26 @@ static const SRNOS_RefereeMessage g_messages[] = {
 };
 #undef SRNOS_REFEREE_DESCRIPTOR
 
+/* Alternate wire sizes are allowlisted per command. Keep the old public
+ * snapshot ABI and its atomic multi-field reads. Only the latest shape is valid. */
+#define SRNOS_REFEREE_LAYOUTS(X) \
+  X(GameRobotHp2026, GAME_ROBOT_HP) \
+  X(GameRobotHp2027, GAME_ROBOT_HP) \
+  X(EventData2027, EVENT_DATA) \
+  X(RobotState2027, ROBOT_STATE) \
+  X(Buff2027, BUFF) \
+  X(RobotHurt2027, ROBOT_HURT) \
+  X(RfidStatus2027, RFID_STATUS) \
+  X(SentryInfo2027, SENTRY_INFO) \
+  X(RadarInfo2027, RADAR_INFO) \
+  X(RadarMapData2027, RADAR_MAP_DATA)
+#define SRNOS_REFEREE_STORAGE(name, cmd) SRNOS_Referee##name name;
+static struct {
+  SRNOS_REFEREE_LAYOUTS(SRNOS_REFEREE_STORAGE)
+} g_extended;
+#undef SRNOS_REFEREE_STORAGE
+static uint8_t g_wire_length[SRNOS_REFEREE_MESSAGE_COUNT];
+
 static SRNOS_RefereeSnapshot g_snapshot;
 static uint32_t g_updated_ms[SRNOS_REFEREE_MESSAGE_COUNT];
 static SRNOS_RefereeEvent g_event_ring[SRNOS_REFEREE_EVENT_RING_SIZE];
@@ -242,6 +262,7 @@ bool SRNOS_RefereeInit(void)
     return false;
   }
   g_last_rx_ms = 0;
+  memset(g_wire_length, 0, sizeof(g_wire_length));
   memset(g_updated_ms, 0, sizeof(g_updated_ms));
   g_event_write_seq = 0;
   memset(g_event_ring, 0, sizeof(g_event_ring));
@@ -370,13 +391,16 @@ void SRNOS_RefereePoll(void) {
 }
 
 // Called inside the same critical section as the latest-value update.
-static void SRNOS_RefereePushEvent(uint16_t cmd_id)
+static void SRNOS_RefereePushEvent(uint16_t cmd_id, uint16_t len)
 {
   const uint32_t seq = ++g_event_write_seq;
   SRNOS_RefereeEvent *event = &g_event_ring[(seq - 1u) & (SRNOS_REFEREE_EVENT_RING_SIZE - 1u)];
-  *event = (SRNOS_RefereeEvent){ .seq = seq, .rx_tick_ms = g_last_rx_ms, .cmd_id = cmd_id };
+  *event = (SRNOS_RefereeEvent){ .seq = seq, .rx_tick_ms = g_last_rx_ms, .cmd_id = cmd_id, .payload_length = len };
   if (cmd_id == SRNOS_REFEREE_CMD_ROBOT_HURT) {
-    event->data.robot_hurt = g_snapshot.robot_hurt;
+    if (len == sizeof(SRNOS_RefereeRobotHurt2027))
+      event->data.robot_hurt_2027 = g_extended.RobotHurt2027;
+    else
+      event->data.robot_hurt = g_snapshot.robot_hurt;
   } else {
     event->data.shoot_data = g_snapshot.shoot_data;
   }
@@ -388,9 +412,25 @@ static void SRNOS_RefereeDispatch(uint16_t cmd_id, const uint8_t *payload, uint1
     const SRNOS_RefereeMessage *msg = &g_messages[i];
     if (msg->cmd_id != cmd_id) continue;
     const bool interactive = cmd_id == SRNOS_REFEREE_CMD_ROBOT_INTERACTIVE_DATA;
-    if (interactive ? len < sizeof(SRNOS_RefereeInteractiveHeader) : len != msg->size) return;
+    void *extended = NULL;
+    if (interactive) {
+      if (len < sizeof(SRNOS_RefereeInteractiveHeader) ||
+          len > sizeof(SRNOS_RefereeInteractiveHeader) + sizeof(g_snapshot.robot_interactive.user_data)) return;
+    } else if (len != msg->size) {
+#define SRNOS_REFEREE_MATCH(name, cmd) \
+      if (cmd_id == SRNOS_REFEREE_CMD_##cmd && len == sizeof(g_extended.name)) extended = &g_extended.name;
+      SRNOS_REFEREE_LAYOUTS(SRNOS_REFEREE_MATCH)
+#undef SRNOS_REFEREE_MATCH
+      /* 2026 V2 command summary and detailed tables disagree. Copy only
+       * documented fields, never infer an ID from a missing sender suffix. */
+      if (!extended && !(cmd_id == SRNOS_REFEREE_CMD_ROBOT_POS && len == 16) &&
+          !(cmd_id == SRNOS_REFEREE_CMD_MAP_COMMAND && len == 15) &&
+          !(cmd_id == SRNOS_REFEREE_CMD_PATH_DATA && len == 103)) return;
+    }
 
     taskENTER_CRITICAL();
+    g_wire_length[i] = (uint8_t)len;
+    if (extended) memcpy(extended, payload, len);
     if (interactive) {
       SRNOS_RefereeInteractiveData *out = &g_snapshot.robot_interactive;
       SRNOS_RefereeInteractiveHeader header;
@@ -404,13 +444,26 @@ static void SRNOS_RefereeDispatch(uint16_t cmd_id, const uint8_t *payload, uint1
       memcpy(out->user_data, payload + sizeof(header), size);
       memset(out->user_data + size, 0, sizeof(out->user_data) - size);
     } else {
-      memcpy((uint8_t *)&g_snapshot + msg->offset, payload, msg->size);
+      uint8_t *dst = (uint8_t *)&g_snapshot + msg->offset;
+      if (len < msg->size) memset(dst + len, 0, msg->size - len);
+      memcpy(dst, payload, len < msg->size ? len : msg->size);
+      if (cmd_id == SRNOS_REFEREE_CMD_ROBOT_STATE && len == 17) {
+        /* The four-byte projectile speed sits BEFORE the supply bits. */
+        dst[12] = payload[16];
+      } else if (cmd_id == SRNOS_REFEREE_CMD_GAME_ROBOT_HP && len >= 20) {
+        g_snapshot.game_robot_hp.reserved = 0;
+        if (len == 24) {
+          /* R/B are fixed map sides, not ownership. */
+          g_snapshot.game_robot_hp.ally_2_robot_HP = 0;
+          g_snapshot.game_robot_hp.ally_outpost_HP = 0;
+        }
+      }
     }
     g_updated_ms[i] = g_snapshot.last_rx_ms = g_last_rx_ms;
     if (cmd_id == SRNOS_REFEREE_CMD_ROBOT_STATE) {
       SRNOS_DebugRefereeLastRobotStateMsDbg = g_last_rx_ms;
     } else if (cmd_id == SRNOS_REFEREE_CMD_ROBOT_HURT || cmd_id == SRNOS_REFEREE_CMD_SHOOT_DATA) {
-      SRNOS_RefereePushEvent(cmd_id);
+      SRNOS_RefereePushEvent(cmd_id, len);
     }
     taskEXIT_CRITICAL();
     return;
@@ -469,6 +522,23 @@ static bool SRNOS_RefereeCopyMessage(SRNOS_RefereeIndex index, uint32_t now, voi
 SRNOS_REFEREE_MESSAGES(SRNOS_REFEREE_READER)
 #undef SRNOS_REFEREE_READER
 #undef SRNOS_REFEREE_MESSAGES
+
+#define SRNOS_REFEREE_EXTENDED_READER(name, cmd)                                      \
+  bool SRNOS_RefereeRead##name(SRNOS_Referee##name *out) {                          \
+    if (!out) return false;                                                          \
+    const SRNOS_RefereeIndex index = SRNOS_REFEREE_INDEX_##cmd;                     \
+    taskENTER_CRITICAL();                                                            \
+    const uint32_t now = SRNOS_RefereeNowMs();                                       \
+    const bool ok = g_wire_length[index] == sizeof(*out) && SRNOS_RefereeOnlineAt(now) && \
+                    SRNOS_RefereeFresh(now, g_updated_ms[index], index);             \
+    if (ok) *out = g_extended.name;                                                  \
+    taskEXIT_CRITICAL();                                                             \
+    if (!ok) memset(out, 0, sizeof(*out));                                           \
+    return ok;                                                                       \
+  }
+SRNOS_REFEREE_LAYOUTS(SRNOS_REFEREE_EXTENDED_READER)
+#undef SRNOS_REFEREE_EXTENDED_READER
+#undef SRNOS_REFEREE_LAYOUTS
 
 bool SRNOS_RefereeReadPowerStatus(SRNOS_RefereePowerStatus *out)
 {

@@ -20,6 +20,16 @@ static uint8_t a5_sequence;
 static uint32_t packet_sequence,last_tx_ms,next_directory_ms;
 static uint8_t ack[30],packet[300];
 static SRNOS_VideoLinkStats stats;
+static SRNOS_VideoLinkReceiver receiver;
+static void *receiver_user;
+SRNOS_VideoLinkResult SRNOS_VideoLinkRegisterReceiver(SRNOS_VideoLinkReceiver fn,void *user) {
+    if(frozen)return SRNOS_VIDEO_LINK_FROZEN;
+    if(xPortIsInsideInterrupt()||xTaskGetSchedulerState()!=taskSCHEDULER_NOT_STARTED)return SRNOS_VIDEO_LINK_CONTEXT;
+    if(!fn||receiver)return SRNOS_VIDEO_LINK_INVALID;
+    receiver=fn;
+    receiver_user=user;
+    return SRNOS_VIDEO_LINK_OK;
+}
 
 static bool endpoint_configured(void) {
 #if SRNOS_CAN_ROUTER_LINK_ROLE == SRNOS_CAN_ROUTER_LINK_ROLE_MASTER
@@ -58,7 +68,8 @@ SRNOS_VideoLinkResult SRNOS_VideoLinkRegisterTelemetry(SRNOS_TelemetryHandle h,u
     if(frozen)return SRNOS_VIDEO_LINK_FROZEN;
     if(xPortIsInsideInterrupt()==pdTRUE||xTaskGetSchedulerState()!=taskSCHEDULER_NOT_STARTED)return SRNOS_VIDEO_LINK_CONTEXT;
     if(!endpoint_configured())return SRNOS_VIDEO_LINK_DISABLED;
-    if(h>=SRNOS_TelemetryCount()||!id||period<SRNOS_VIDEO_LINK_TX_INTERVAL_MS||period>60000||period%SRNOS_VIDEO_LINK_TX_INTERVAL_MS||age<20||age>60000||
+    if(h>=SRNOS_TelemetryCount()||!id||period<SRNOS_VIDEO_LINK_TX_INTERVAL_MS||period>60000||
+       (period%SRNOS_VIDEO_LINK_TX_INTERVAL_MS && period%25u)||age<20||age>60000||
        route_count==SRNOS_VIDEO_LINK_CAPACITY)return SRNOS_VIDEO_LINK_INVALID;
     for(unsigned i=0;i<route_count;i++)if(routes[i].id==id||routes[i].handle==h)return SRNOS_VIDEO_LINK_INVALID;
     routes[route_count++]=(route_t){h,id,period,age,0};return SRNOS_VIDEO_LINK_OK;
@@ -67,18 +78,22 @@ void SRNOS_VideoLinkOnFrame(uint16_t cmd,const uint8_t *data,uint16_t length,uin
     SRNOS_VideoLinkOnFrameAt(cmd,data,length,seq,user,SRNOS_TimeMs());
 }
 void SRNOS_VideoLinkOnFrameAt(uint16_t cmd,const uint8_t *data,uint16_t length,uint8_t seq,void *user,uint32_t received_ms) {
-    (void)user;(void)seq;
-    if(!endpoint_configured()||!data||cmd!=0x0311||length!=30)return;
+    (void)user;
+    if(!endpoint_configured()||!data||cmd!=0x0311||!SRNOS_VideoLinkDownlinkSize(length))return;
     const uint32_t now=SRNOS_TimeMs();
     taskENTER_CRITICAL();stats.rx_messages++;stats.last_rx_ms=now;taskEXIT_CRITICAL();
     /* Service-owned requests never enter a chassis/control callback. */
-    if(!memcmp(data,"SRVL",4)&&data[4]==1&&(data[5]==0x80||data[5]==0x81)&&!data[6]&&!data[7]) {
+    if(length==sizeof ack&&!memcmp(data,"SRVL",4)&&data[4]==1&&(data[5]==0x80||data[5]==0x81)&&!data[6]&&!data[7]) {
         if(ack_pending){taskENTER_CRITICAL();stats.rx_dropped++;taskEXIT_CRITICAL();}
         memcpy(ack,data,30);ack_pending=true;
         if(data[5]==0x80){descriptor_cursor=0;next_directory_ms=now+5000u;}
         return;
     }
-    if(SRNOS_MessageReceiveVideo(data,length,received_ms)!=SRNOS_MESSAGE_OK) {
+    /* Never redirect malformed control or service envelopes to the application. */
+    const bool custom=receiver && memcmp(data,"SRVL",4) && memcmp(data,"SRMT",4) && memcmp(data,"SM",2);
+    const bool accepted=custom ? receiver(data,length,seq,received_ms,receiver_user)
+        : SRNOS_MessageReceiveVideo(data,length,received_ms)==SRNOS_MESSAGE_OK;
+    if(!accepted) {
         taskENTER_CRITICAL();stats.rx_dropped++;taskEXIT_CRITICAL();
     }
 }

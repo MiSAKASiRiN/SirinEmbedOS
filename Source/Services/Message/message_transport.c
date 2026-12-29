@@ -1,7 +1,7 @@
 #include "message_internal.h"
 #include "SirinEmbedOS/Services/SirinRMT.h"
 #include "SirinEmbedOS/Services/Network.h"
-#include "SirinEmbedOS/Services/VideoLink.h"
+#include "../VideoLink/video_link_internal.h"
 #include "SirinEmbedOS/Services/SirinLink/Codec/COBS.h"
 #include "../Network/network_internal.h"
 #include "FreeRTOS.h"
@@ -72,16 +72,18 @@ SRNOS_MessageResult SRNOS_MessageReceiveWire(const SRNOS_MessageOrigin *origin,c
 }
 SRNOS_MessageResult SRNOS_MessageReceiveVideo(const uint8_t *data,size_t n,uint32_t now)
 {
-    if(!data||n!=30)return SRNOS_MESSAGE_INVALID;
+    if(!data||!SRNOS_VideoLinkDownlinkSize(n))return SRNOS_MESSAGE_INVALID;
     SRNOS_MessageInfo m={.origin={.transport=SRNOS_MESSAGE_VIDEO},.received_ms=now};
-    if(!memcmp(data,"SRMT",4)) {
+    if(n==SRNOS_VIDEO_LINK_DOWNLINK_BYTES&&!memcmp(data,"SRMT",4)) {
         m.service=SRNOS_SIRIN_RMT_SERVICE;m.type=SRNOS_SIRIN_RMT_MESSAGE;m.length=30;
         (void)SRNOS_Endian_LoadLE32(SRNOS_Memory_Bytes(data,n),10,&m.sequence);
         return SRNOS_MessageDispatch(&m,data);
     }
-    /* Compact envelope: SM,version,service,type,length,seq32,payload[20]. */
-    if(data[0]!='S'||data[1]!='M'||data[2]!=1||data[5]>20)return SRNOS_MESSAGE_INVALID;
-    for(unsigned i=10+data[5];i<30;i++)if(data[i])return SRNOS_MESSAGE_INVALID;
+    /* Compact envelope: SM,version,service,type,length,seq32,payload[20 or 50]. */
+    if(data[0]!='S'||data[1]!='M'||data[2]!=1||data[5]>n-10u)return SRNOS_MESSAGE_INVALID;
+    /* The 60-byte envelope could otherwise tunnel an entire control frame. */
+    if(data[3]==SRNOS_SIRIN_RMT_SERVICE&&data[4]==SRNOS_SIRIN_RMT_MESSAGE)return SRNOS_MESSAGE_INVALID;
+    for(unsigned i=10+data[5];i<n;i++)if(data[i])return SRNOS_MESSAGE_INVALID;
     m.service=data[3];m.type=data[4];m.length=data[5];
     (void)SRNOS_Endian_LoadLE32(SRNOS_Memory_Bytes(data,n),6,&m.sequence);
     return SRNOS_MessageDispatch(&m,data+10);

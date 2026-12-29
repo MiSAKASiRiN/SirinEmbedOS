@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased — 2026-12-30
+
+- [裁判系统](Source/Services/Referee/README.md) 支持 2027 变长布局及旧版投影。[VideoLink](Source/Services/VideoLink/README.md) 支持 0311 双长度与 50 Hz 共享上行。2026 图传直连双向压测通过，旧版 Ping 20/20。2027 真机、RouterLink 双板压测仍待验证。
+
 ## Unreleased — 2026-12-28
 
 - 裁判服务增加 `SRNOS_RefereeReadPowerStatusTimed`，同时读取功率快照和缓冲报文的独立年龄。保留原有接口和协议。

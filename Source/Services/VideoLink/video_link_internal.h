@@ -1,5 +1,9 @@
 #pragma once
 #include "SirinEmbedOS/IO/Serial/Serial.h"
+#include "SirinEmbedOS/Services/VideoLink.h"
+static inline bool SRNOS_VideoLinkDownlinkSize(size_t n) {
+    return n==SRNOS_VIDEO_LINK_DOWNLINK_BYTES || n==SRNOS_VIDEO_LINK_DOWNLINK_MAX_BYTES;
+}
 bool SRNOS_VideoLinkSerialConfigValid(const SRNOS_SerialConfig *);
 bool SRNOS_VideoLinkPrepare(SRNOS_SerialChannel *);
 /* Startup-only alternative to a local Serial endpoint. The callback copies a
