@@ -2,6 +2,8 @@
 
 第一次接入，先用 [QuickStart](../QuickStart.md) 编译模板父工程。随后在 [初始化配置](Config.md) 选择 CAN 电机、UART 设备和协议；在 [独立文件任务示例](../Examples/StartupTask/README.md) 添加自己的周期任务。
 
+[ST Edge AI 推理与时序统计](Inference.md) 覆盖模型构建、事件通知和单槽交接。
+
 ## 遥控与通信
 
 | 任务 | 指南与示例 |

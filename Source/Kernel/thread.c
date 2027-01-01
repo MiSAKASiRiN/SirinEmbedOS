@@ -23,7 +23,8 @@ typedef struct {
 typedef struct {
     TaskHandle_t task;
     uint32_t generation,refs,flags;
-    bool allocated,system,deleting;
+    bool allocated,deleting;
+    bool system:1,configured:1;
     volatile bool stop;
     SRNOS_ThreadState state;
     SRNOS_Result init_result;
@@ -213,6 +214,7 @@ static SRNOS_Result create(const SRNOS_ThreadConfig *c,SRNOS_Thread *out,bool co
         .cb_mem=&r->storage->tcb,.cb_size=sizeof(r->storage->tcb)};
     r->task=osThreadNew(trampoline,r,&attr);
     if(!r->task){vEventGroupDelete(r->exited);SRNOS_KernelPoolFree(r->storage);abandon(r);return SRNOS_KernelCreateFailed();}
+    r->configured=configured;
     *out=token(r);signal_control(r,SRNOS_THREAD_CONTROL_START);return SRNOS_OK;
 }
 SRNOS_Result SRNOS_ThreadCreate(const SRNOS_ThreadConfig *c,SRNOS_Thread *out) {return create(c,out,false);}
@@ -234,6 +236,24 @@ bool SRNOS_KernelThreadAbortStartup(osThreadId_t task)
     }
     return false;
 }
+SRNOS_Result SRNOS_ThreadGetConfigured(const char *name, SRNOS_Thread *out)
+{
+    if (!out) return SRNOS_INVALID;
+    *out=0;
+    if (!name || !*name || strnlen(name,16)>=16) return SRNOS_INVALID;
+    if (!SRNOS_KernelTaskContext() || !applications_ready) return SRNOS_CONTEXT;
+    taskENTER_CRITICAL();
+    for (unsigned i=0;i<SRNOS_THREAD_RECORDS;++i) {
+        thread_record_t *r=&records[i];
+        if (r->allocated && r->configured && !r->deleting && !strcmp(r->name,name)) {
+            *out=token(r);
+            break;
+        }
+    }
+    taskEXIT_CRITICAL();
+    return *out ? SRNOS_OK : SRNOS_STALE_HANDLE;
+}
+
 SRNOS_Thread SRNOS_ThreadGetCurrent(void)
 {if(!SRNOS_KernelTaskContext())return 0;thread_record_t *r=current();return r?token(r):0;}
 bool SRNOS_ThreadShouldStop(void)

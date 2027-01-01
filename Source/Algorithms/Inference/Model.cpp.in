@@ -1,0 +1,92 @@
+#include <SirinEmbedOS/Models/@AI_NAME@.hpp>
+#include <SirinEmbedOS/Core/Memory/MemorySections.h>
+#include "Runtime.hpp"
+#include <cstring>
+extern "C" {
+#include "@AI_MODEL@.h"
+}
+
+#if !defined(__ARM_ARCH_7EM__) || !defined(__ARM_PCS_VFP) || !defined(__ARM_FP)
+#error "The STM32H7 STAI adapter requires Cortex-M7 hard-float"
+#endif
+
+namespace SRNOS::Inference {
+namespace {
+using Network = Model<@AI_INPUTS@, @AI_OUTPUTS@>;
+static_assert(STAI_@upper@_IN_NUM == 1 && STAI_@upper@_OUT_NUM == 1 &&
+              STAI_@upper@_ACTIVATIONS_NUM == 1 && STAI_@upper@_STATES_NUM == 0);
+static_assert(STAI_@upper@_IN_1_BATCH == 1 && STAI_@upper@_OUT_1_BATCH == 1 &&
+              (STAI_@upper@_IN_1_FLAGS & STAI_FLAG_PREALLOCATED) &&
+              (STAI_@upper@_OUT_1_FLAGS & STAI_FLAG_PREALLOCATED));
+static_assert(STAI_@upper@_IN_1_FORMAT == STAI_FORMAT_FLOAT32 &&
+              STAI_@upper@_OUT_1_FORMAT == STAI_FORMAT_FLOAT32);
+static_assert(STAI_@upper@_IN_1_SIZE_BYTES == sizeof(Network::Input) &&
+              STAI_@upper@_OUT_1_SIZE_BYTES == sizeof(Network::Output));
+static_assert(STAI_@upper@_ACTIVATION_1_ALIGNMENT <= 32 && STAI_@upper@_CONTEXT_ALIGNMENT <= 32);
+SRNOS_DTCM_BSS uint8_t activations[STAI_@upper@_ACTIVATION_1_SIZE_BYTES];
+SRNOS_ITCM_BSS stai_network context[STAI_@upper@_CONTEXT_SIZE];
+stai_ptr input, output;
+bool acquired, initialized, ready;
+
+int32_t deinit()
+{
+    ready = false;
+    if (initialized) {
+        const auto rc = stai_@AI_MODEL@_deinit(context);
+        if (rc != STAI_SUCCESS) return rc;
+        initialized = false;
+    }
+    if (!acquired) return success;
+    const auto rc = release_runtime();
+    if (rc == success) acquired = false;
+    return rc;
+}
+
+int32_t init()
+{
+    if (ready) return success;
+    if (acquired) return busy;
+    const auto status = acquire_runtime();
+    if (status != success) return status;
+    acquired = true;
+    constexpr uint8_t expected[] = {@runtime_components@};
+    stai_runtime_info info{};
+    auto rc = stai_runtime_get_info(&info);
+    const auto &version = info.runtime_version;
+    if (rc == STAI_SUCCESS && (version.major != expected[0] || version.minor != expected[1] ||
+        version.micro != expected[2])) rc = STAI_ERROR_NETWORK_INVALID_RUNTIME;
+    if (rc == STAI_SUCCESS) rc = stai_@AI_MODEL@_init(context);
+    initialized = rc == STAI_SUCCESS;
+    stai_ptr buffer = activations;
+    stai_size inputs = 0, outputs = 0;
+    input = output = nullptr;
+    if (initialized) rc = stai_@AI_MODEL@_set_activations(context, &buffer, 1);
+    if (rc == STAI_SUCCESS) rc = stai_@AI_MODEL@_get_inputs(context, &input, &inputs);
+    if (rc == STAI_SUCCESS) rc = stai_@AI_MODEL@_get_outputs(context, &output, &outputs);
+    if (rc == STAI_SUCCESS && inputs == 1 && outputs == 1 && input && output &&
+        uintptr_t(input) % STAI_@upper@_IN_1_ALIGNMENT == 0 &&
+        uintptr_t(output) % STAI_@upper@_OUT_1_ALIGNMENT == 0) {
+        ready = true;
+        return success;
+    }
+    deinit();
+    return rc == STAI_SUCCESS ? invalid_buffer : static_cast<int32_t>(rc);
+}
+
+int32_t run(const Network::Input &x, Network::Output &y)
+{
+    if (!ready) return not_ready;
+    std::memcpy(input, x.data(), sizeof(x));
+    const auto rc = stai_@AI_MODEL@_run(context, STAI_MODE_SYNC);
+    if (rc == STAI_SUCCESS) std::memcpy(y.data(), output, sizeof(y));
+    return static_cast<int32_t>(rc);
+}
+}
+
+const Network @AI_NAME@ = {
+    {STAI_@upper@_ORIGIN_MODEL_NAME, STAI_@upper@_MODEL_SIGNATURE,
+     sizeof(Network::Input), sizeof(Network::Output), STAI_@upper@_WEIGHTS_SIZE_BYTES,
+     sizeof(context), sizeof(activations)},
+    init, run, deinit
+};
+}

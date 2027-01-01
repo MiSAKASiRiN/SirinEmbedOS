@@ -86,7 +86,7 @@ void SRNOS_ApplicationMain(void)
 
 `threads[]` 固定最多 `SRNOS_SYSTEM_MAX_THREADS`（当前 8）条，另受父项目总线程限额/池预算限制。SDK 在配置回调返回后才实际创建，所以其中的名称和 argument 不能指向配置函数的局部数组/局部对象；名称使用字符串常量，参数通常使用静态对象。配置校验/启动创建失败会终止启动路径；需要可恢复创建失败处理的线程应选择运行期 Create。
 
-启动列表当前没有“按名称查找句柄”或返回句柄数组的公共接口。需要管理句柄时，优先使用运行期 Create；必须使用启动列表时，可在该线程的 init 中调用 `SRNOS_ThreadGetCurrent()`，通过父项目已就绪的队列/锁等同步方式交给管理者，并设计好停止前的交接流程。不要把 64 位句柄写入共享变量后仅靠 volatile 跨线程读取。
+应用放行后可在任务上下文调用 `SRNOS_ThreadGetConfigured("Receiver", &handle)`，仅查找启动列表内尚未删除的任务。名称为空或超过 15 字节返回 SRNOS_INVALID，上下文错误或尚未放行返回 SRNOS_CONTEXT，未找到返回 SRNOS_STALE_HANDLE。失败时清零有效的输出参数。句柄包含代次，删除后失效。查找成功不保证 init 成功或任务仍在运行，可用 GetInfo 检查状态。事件位可以先于等待发出，多次相同通知会合并。64 位句柄由使用者自行缓存，跨线程共享时需要同步。
 
 列表线程和 ApplicationMain 在同一应用就绪阶段放行，先后顺序由调度决定。不能假设 ApplicationMain 一定先创建队列/锁；存在依赖时，在 ApplicationMain 中先创建资源再 Create，或在应用内安排明确的就绪同步。USB 启动/参数加载屏障也不代表所有传感器已经健康。
 

@@ -1,0 +1,6 @@
+#pragma once
+#include <SirinEmbedOS/Algorithms/Inference/Model.hpp>
+
+namespace SRNOS::Inference {
+extern const Model<@AI_INPUTS@, @AI_OUTPUTS@> @AI_NAME@;
+}

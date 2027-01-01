@@ -73,7 +73,7 @@ extern "C" void SRNOS_ApplicationMain(void)
 }
 ```
 
-SDK 在配置冻结后创建列表中的任务。上板后可在调试器观察 `heartbeat_count` 每秒递增。任务可能先于 `SRNOS_ApplicationMain()` 执行，所需参数应提前准备好。需要让任务等待某个运行期资源，或需要保存句柄以便停止、等待和删除时，可在应用线程内创建它，见 [运行期 ThreadCreate 示例](Examples/Minimal/README.md)。为同一项任务选择一种创建方式。
+SDK 在配置冻结后创建列表中的任务。上板后可在调试器观察 `heartbeat_count` 每秒递增。任务可能先于 `SRNOS_ApplicationMain()` 执行，所需参数应提前准备好。应用放行后用 `SRNOS_ThreadGetConfigured` 获取启动任务句柄。依赖运行期资源的任务可在资源就绪后由应用创建，见 [运行期 ThreadCreate 示例](Examples/Minimal/README.md)。为同一项任务选择一种创建方式。
 
 ## 日志、遥测和 EEPROM 参数
 

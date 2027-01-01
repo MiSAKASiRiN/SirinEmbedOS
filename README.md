@@ -74,11 +74,12 @@ cmake --build --preset Debug
 | 读取输入、处理业务消息 | Input 提供各来源的一致快照和事件，Message 按 service/type 分发，SirinRMT 可携带通道、按键、相对增量或车体系平面速度。[Input](Source/Services/Input/README.md) · [Message](Source/Services/Message/README.md) · [组合示例](Examples/InputMessages/README.md) |
 | 看日志、订阅遥测、调参并保存 | 默认使用 CDC0 日志与 CDC1 协议，ECM 通过网络提供相同的业务接口。可写业务参数支持显式保存到 EEPROM。[日志](Source/Services/Logging/README.md) · [参数与遥测示例](Examples/Parameters/README.md) · [主机 CLI](Tools/CmdLineTool/README.md) |
 | 使用板载传感器与存储 | 读取 IMU、环境和姿态，查询温控状态；EEPROM 保存身份、校准和业务参数，NOR 提供黑匣子记录。当前构建提供这两类存储接口，未集成 FatFs。[Sensors](Docs/Sensors.md) · [INS](Docs/INS.md) · [EEPROM](Docs/Storage.md) · [黑匣子](Source/Services/Blackbox/README.md) |
+| 接入 FP32 推理 | [ST Edge AI 模型、事件任务与时序统计](Docs/Inference.md) |
 | 使用以太网与系统诊断 | LAN8720、静态 IPv4、UDP/Ping 和 NTP，另有 ADC、CPU、任务运行和异常记录。[Network](Source/Services/Network/README.md) · [Clock](Source/Services/Clock/README.md) · [系统监测](Source/Services/SystemMonitor/README.md) · [Fault](Source/Core/README.md) |
 
 ## 托管任务与父项目内核接口
 
-SDK 持有板级 `main()` 和调度器。父项目只需包含 `SirinEmbedOS/` 公共头，通过 `sirinos_add_firmware()` 或 `SirinEmbedOS::Platform` 链接。固定任务在 `SRNOS_ApplicationConfigure()` 填入启动列表；需要管理句柄的任务可在 `SRNOS_ApplicationMain()` 或已有任务中调用 `SRNOS_ThreadCreate()`。每次 `step` 完成一轮工作，等待和周期调度由 SDK 执行。[固定任务示例](Examples/StartupTask/README.md) · [运行期创建示例](Examples/Minimal/README.md)
+SDK 持有板级 `main()` 和调度器。父项目只需包含 `SirinEmbedOS/` 公共头，通过 `sirinos_add_firmware()` 或 `SirinEmbedOS::Platform` 链接。固定任务在 `SRNOS_ApplicationConfigure()` 填入启动列表，放行后可用 `SRNOS_ThreadGetConfigured()` 按名称获取句柄。运行期任务可在 `SRNOS_ApplicationMain()` 或已有任务中调用 `SRNOS_ThreadCreate()`。每次 `step` 完成一轮工作，等待和周期调度由 SDK 执行。[固定任务示例](Examples/StartupTask/README.md) · [运行期创建示例](Examples/Minimal/README.md)
 
 应用任务名为 1～15 字节，保留 `SRNOS_` 前缀给系统使用；应用优先级为 1～39，栈按字节配置。动态创建成功后可通过 GetInfo 查询初始化结果。管理者负责 RequestStop、Join、Delete，Delete 成功后才回收任务参数。设备就绪、有效数据及资源余量分别读取相应状态。[Kernel](Source/Kernel/README.md) · [任务和内存](QuickStart.md#检查任务和内存)
 

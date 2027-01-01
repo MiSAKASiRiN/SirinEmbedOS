@@ -54,6 +54,8 @@ SRNOS_Result SRNOS_ThreadCreate(const SRNOS_ThreadConfig *, SRNOS_Thread *out);
 SRNOS_Result SRNOS_ThreadRequestStop(SRNOS_Thread);
 SRNOS_Result SRNOS_ThreadJoin(SRNOS_Thread, uint32_t timeout_ms);
 SRNOS_Result SRNOS_ThreadDelete(SRNOS_Thread, uint32_t timeout_ms);
+/* Task only. Startup applications only. A handle does not imply successful init. */
+SRNOS_Result SRNOS_ThreadGetConfigured(const char *name, SRNOS_Thread *out);
 SRNOS_Thread SRNOS_ThreadGetCurrent(void);
 SRNOS_Result SRNOS_ThreadGetInfo(SRNOS_Thread, SRNOS_ThreadInfo *out);
 bool SRNOS_ThreadShouldStop(void);
