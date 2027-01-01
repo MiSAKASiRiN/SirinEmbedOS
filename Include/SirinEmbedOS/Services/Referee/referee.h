@@ -459,6 +459,11 @@ void SRNOS_RefereePoll(void);
 // Task only. Online uses the configured 0x0201 timeout, ignoring timeout_ms.
 // MessageValid additionally checks the requested command without copying it.
 bool SRNOS_RefereeIsOnline(uint32_t timeout_ms);
+/* Task only. Copy a fresh fixed-size wire layout and its own receive time
+ * in one critical section. Returns 0 without touching outputs if invalid,
+ * expired, unsupported (including 0301), or capacity is insufficient. */
+uint16_t SRNOS_RefereeReadStamped(SRNOS_RefereeCmdId cmd_id, void *out,
+                                  uint16_t capacity, uint32_t *received_ms);
 bool SRNOS_RefereeMessageValid(SRNOS_RefereeCmdId cmd_id);
 uint32_t SRNOS_RefereeGetOverflowCnt(void);
 uint32_t SRNOS_RefereeGetLastRxTickMs(void);

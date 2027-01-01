@@ -483,6 +483,35 @@ static bool SRNOS_RefereeOnlineAt(uint32_t now)
                             SRNOS_REFEREE_INDEX_ROBOT_STATE);
 }
 
+uint16_t SRNOS_RefereeReadStamped(SRNOS_RefereeCmdId cmd_id, void *out,
+                                  uint16_t capacity, uint32_t *received_ms)
+{
+  if (!out || !received_ms || cmd_id == SRNOS_REFEREE_CMD_ROBOT_INTERACTIVE_DATA) return 0;
+  for (size_t i = 0; i < SRNOS_ARRAY_COUNT(g_messages); ++i) {
+    const SRNOS_RefereeMessage *msg = &g_messages[i];
+    if (msg->cmd_id != cmd_id) continue;
+    taskENTER_CRITICAL();
+    const uint32_t now = SRNOS_RefereeNowMs();
+    const uint16_t len = g_wire_length[i];
+    const void *src = NULL;
+    if (len && len <= capacity && SRNOS_RefereeOnlineAt(now) &&
+        SRNOS_RefereeFresh(now, g_updated_ms[i], (SRNOS_RefereeIndex)i)) {
+      if (len <= msg->size) src = (const uint8_t *)&g_snapshot + msg->offset;
+#define SRNOS_REFEREE_STAMP(name, cmd) \
+      if (cmd_id == SRNOS_REFEREE_CMD_##cmd && len == sizeof(g_extended.name)) src = &g_extended.name;
+      SRNOS_REFEREE_LAYOUTS(SRNOS_REFEREE_STAMP)
+#undef SRNOS_REFEREE_STAMP
+      if (src) {
+        memcpy(out, src, len);
+        *received_ms = g_updated_ms[i];
+      }
+    }
+    taskEXIT_CRITICAL();
+    return src ? len : 0;
+  }
+  return 0;
+}
+
 bool SRNOS_RefereeMessageValid(SRNOS_RefereeCmdId cmd_id)
 {
   for (size_t i = 0; i < SRNOS_ARRAY_COUNT(g_messages); ++i) {
