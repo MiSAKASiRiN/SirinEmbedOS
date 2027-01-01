@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased — 2027-01-01
+
+- 为多构型诊断增加可选 [RobotHealth](SirinDiag/README.md)。增加设备表与域描述生成、目录扩展读取及独立 27HD 快照。保留原目录分页、标量句柄和业务遥测。应用提供判据，SDK 不执行控制动作。
+- Minimal 与三套父项目 Release 编译链接通过。主机覆盖目录分页、CRC、故障保持、超时、丢包和 TCP/UDP 一致性，使用三份应用描述验证上位机解码。两种构型已在失能状态完成实板回读，SirinLink 和 27HD 的描述与启动标识一致。队列余量、任务栈和时延待测。
+
 ## Unreleased — 2026-12-05 USB 主机会话
 
 - 装配独立的双 CDC、ECM 传输适配器，将 SirinDiag 目录与状态注册到现有 HostComm。Logging 输出共享格式化文本。两种模式的父项目固件通过编译与主机协议对照。

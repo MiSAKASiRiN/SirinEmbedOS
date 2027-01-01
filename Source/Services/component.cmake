@@ -57,6 +57,7 @@ set(SRNOS_SERVICES_SOURCES
   "${CMAKE_CURRENT_LIST_DIR}/Logging/Worker/LogWorker.c"
   "${CMAKE_CURRENT_LIST_DIR}/Logging/logging_service.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinDiag/sirin_diag.c"
+  "${CMAKE_CURRENT_LIST_DIR}/SirinDiag/robot_health.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/SirinLink.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/sirin_link_service.c"
   "${CMAKE_CURRENT_LIST_DIR}/SirinLink/cdc_transport.c"

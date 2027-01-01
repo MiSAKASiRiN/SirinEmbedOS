@@ -20,6 +20,11 @@ static const SRNOS_DiagConfig *catalog;
 static uint32_t watched[SRNOS_DIAG_WATCH_LIMIT], next_update, sequence;
 static uint16_t watch_period;
 static unsigned watch_count;
+static SRNOS_DiagRobotReader robot_reader;
+void SRNOS_DiagInstallRobotReader(SRNOS_DiagRobotReader reader)
+{
+    robot_reader = reader;
+}
 
 static const SRNOS_DiagObject *SRNOS_DiagFindObject(uint8_t kind, uint32_t id)
 {
@@ -114,6 +119,11 @@ static uint16_t SRNOS_DiagHandleRequest(void *user, const SRNOS_ProtocolView *r,
             return SRNOS_SIRIN_LINK_STATUS_CONFLICT;
         }
         SRNOS_Endian_LoadLE32(in, 5, &id);
+        if (robot_reader && !id && (in.data[4] == 0x80 || in.data[4] == 0x81)) {
+            SRNOS_Endian_LoadLE16(in, 9, &cursor);
+            SRNOS_Endian_LoadLE16(in, 11, &limit);
+            return robot_reader(in.data[4], cursor, limit, data, cap, length, flags);
+        }
         const SRNOS_DiagObject *o = SRNOS_DiagFindObject(in.data[4], id);
         if (!o) {
             return SRNOS_SIRIN_LINK_STATUS_NOT_FOUND;

@@ -62,6 +62,8 @@ cmake --build --preset Debug
 
 ## 能力与入口
 
+[机器人诊断与模型描述](Source/Services/SirinDiag/README.md#机器人描述与诊断快照) 支持应用自定义设备清单、控制域、输出许可、故障与近期事件，可从 SirinLink 或 27HD 读取。构建接入见 [RobotProfile.cmake](CMake/RobotProfile.cmake)。
+
 | 想做什么 | 从哪里开始 |
 |---|---|
 | **接 VT03/VT13 图传遥控器** | 921600、8N1。只接收摇杆、档位、键鼠时开启 RX；需要双向自定义数据或自动回传遥测时，再开启 TX 和 VideoLink。[遥控接入](Source/Services/RemoteControl/README.md#vt03vt13-接入) · [双向图传](Source/Services/VideoLink/README.md) |
